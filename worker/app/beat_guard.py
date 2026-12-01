@@ -91,7 +91,18 @@ class BeatLock:
 def main(argv: list[str] | None = None) -> int:
     """Take the lock, then run beat as a child. Exit non-zero if it is taken."""
     argv = argv if argv is not None else sys.argv[1:]
-    command = argv or ["celery", "-A", "app.celery_app.celery", "beat", "--loglevel=INFO"]
+    # Use this interpreter, not a bare `celery` on PATH: under systemd the venv
+    # is not on PATH, and a bare name raised FileNotFoundError before the child
+    # ever started, stranding the lock for its full TTL on every restart.
+    command = argv or [
+        sys.executable,
+        "-m",
+        "celery",
+        "-A",
+        "app.celery_app.celery",
+        "beat",
+        "--loglevel=INFO",
+    ]
 
     settings = get_settings()
     client = redis.Redis.from_url(settings.celery_broker_url, socket_timeout=5)
@@ -116,7 +127,14 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, _graceful)
     signal.signal(signal.SIGINT, _graceful)
 
-    child = subprocess.Popen(command)
+    try:
+        child = subprocess.Popen(command)
+    except OSError:
+        # Release before propagating: a failed spawn used to leave the lock
+        # behind, so every systemd restart within the TTL failed the guard.
+        lock.release()
+        raise
+
     try:
         # Supervise, do not just wait: losing the lock must stop the scheduler.
         # TTL alone only bounds how long a *stale key* survives -- it says
