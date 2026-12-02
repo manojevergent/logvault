@@ -548,7 +548,11 @@ def export_job(job_id: int, db: Session = Depends(get_db)) -> JobExport:
 
 
 @router.post("/import", response_model=JobOut, status_code=status.HTTP_201_CREATED)
-def import_job(body: JobExport, db: Session = Depends(get_db)) -> JobOut:
+def import_job(
+    body: JobExport,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> JobOut:
     """Create a job from an export — reuses create_job so the same validation
     (aggregation regex, etc.) applies as a job made through the wizard."""
     cred = resolve_credential(db, body.credential)
@@ -588,7 +592,7 @@ def import_job(body: JobExport, db: Session = Depends(get_db)) -> JobOut:
         customer=body.customer,
         s3_profile_id=s3_profile.id if s3_profile else None,
     )
-    return create_job(job_in, db)
+    return create_job(job_in, db, user)
 
 
 @router.post("/rollup", response_model=JobOut, status_code=status.HTTP_201_CREATED)
