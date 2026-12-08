@@ -56,7 +56,35 @@ def test_artifact_names_include_search_job_window_and_zip_suffix(tmp_path):
         "Invoice_Search_42_1970-01-01_0000-0159.csv.zip"
     )
     assert s3._object_key(_profile(), job, s3._artifact_name(job, "raw", str(raw))) == (
-        "logvault/exports/ACME_Corp/Invoice_Search_42_1970-01-01_0000-0159.csv.zip"
+        "logvault/exports/1970-01-01/ACME_CORP/"
+        "Invoice_Search_42_1970-01-01_0000-0159.csv.zip"
+    )
+
+
+def test_whole_day_extraction_lands_in_its_date_and_customer_folder():
+    job = _job(start_epoch=1796688000, end_epoch=1796774400)  # 2026-12-08 UTC
+    name = s3._artifact_name(job, "raw", "job.csv")
+    assert name == "Invoice_Search_42_2026-12-08.csv"
+    assert s3._object_key(_profile(), job, name) == (
+        "logvault/exports/2026-12-08/ACME_CORP/Invoice_Search_42_2026-12-08.csv"
+    )
+
+
+def test_missing_customer_uses_unassigned_folder_and_prefix_is_optional():
+    job = _job(start_epoch=1796688000, end_epoch=1796774400, filter_spec={"label": "X"})
+    assert s3._object_key(_profile(prefix=""), job, "f.csv") == "2026-12-08/UNASSIGNED/f.csv"
+
+
+def test_multi_day_window_stays_in_the_day_it_started():
+    job = _job(
+        start_epoch=1796684400,  # 2026-12-07 23:00
+        end_epoch=1796774400,  # 2026-12-09 00:00
+        filter_spec={"label": "X", "customer": "acme corp"},
+    )
+    name = s3._artifact_name(job, "raw", "f.csv")
+    assert name == "X_42_2026-12-07_2300-2026-12-08_2359.csv"
+    assert s3._object_key(_profile(), job, name) == (
+        "logvault/exports/2026-12-07/ACME_CORP/X_42_2026-12-07_2300-2026-12-08_2359.csv"
     )
 
 
@@ -84,11 +112,11 @@ def test_upload_job_artifacts_uploads_raw_summary_and_counts(tmp_path, monkeypat
 
     assert errors == []
     assert uris == {
-        "raw": "s3://acme-logs/logvault/exports/ACME_Corp/"
+        "raw": "s3://acme-logs/logvault/exports/1970-01-01/ACME_CORP/"
         "Invoice_Search_42_1970-01-01_0000-0159.csv.zip",
-        "summary": "s3://acme-logs/logvault/exports/ACME_Corp/"
+        "summary": "s3://acme-logs/logvault/exports/1970-01-01/ACME_CORP/"
         "Invoice_Search_42_1970-01-01_0000-0159_summary.csv.zip",
-        "counts": "s3://acme-logs/logvault/exports/ACME_Corp/"
+        "counts": "s3://acme-logs/logvault/exports/1970-01-01/ACME_CORP/"
         "Invoice_Search_42_1970-01-01_0000-0159_counts.csv.zip",
     }
     assert [c[3]["ContentType"] for c in calls] == [

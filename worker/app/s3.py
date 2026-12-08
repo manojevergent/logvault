@@ -94,6 +94,22 @@ def _timeframe(start_epoch: int, end_epoch: int) -> str:
     return f"{start:%Y-%m-%d_%H%M}-{last:%Y-%m-%d_%H%M}"
 
 
+def _date_folder(job: dict[str, Any]) -> str:
+    """UTC day the extraction window starts on.
+
+    Daily schedules open their window at 00:00, so this is the day the logs
+    belong to. A window that crosses midnight stays in the day it started in;
+    the filename still carries the full range.
+    """
+    return datetime.fromtimestamp(int(job["start_epoch"]), UTC).strftime("%Y-%m-%d")
+
+
+def _customer_folder(job: dict[str, Any]) -> str:
+    """Bucket folder per customer: upper-case, S3-safe, never empty."""
+    customer = (job.get("filter_spec") or {}).get("customer")
+    return _clean_segment(customer).upper() or "UNASSIGNED"
+
+
 def _artifact_name(job: dict[str, Any], kind: str, path: str) -> str:
     label = (job.get("filter_spec") or {}).get("label")
     stem = _UNSAFE.sub("_", label or "").strip("_") or f"job_{job['id']}"
@@ -109,8 +125,11 @@ def _artifact_name(job: dict[str, Any], kind: str, path: str) -> str:
 
 def _object_key(profile: dict[str, Any], job: dict[str, Any], filename: str) -> str:
     prefix = (_attr(profile, "prefix") or "").strip().strip("/")
-    customer = _clean_segment((job.get("filter_spec") or {}).get("customer"))
-    parts = [part for part in (prefix, customer, filename) if part]
+    parts = [
+        part
+        for part in (prefix, _date_folder(job), _customer_folder(job), filename)
+        if part
+    ]
     return "/".join(parts)
 
 

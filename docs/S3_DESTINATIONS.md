@@ -27,14 +27,24 @@ prefix, proving the bucket is writable.
 ## Object layout
 
 ```
-s3://<bucket>/<prefix>/<customer>/<search>_<job id>_<timeframe>.csv.zip
-s3://<bucket>/<prefix>/<customer>/<search>_<job id>_<timeframe>_summary.csv.zip
-s3://<bucket>/<prefix>/<customer>/<search>_<job id>_<timeframe>_counts.csv.zip
+s3://<bucket>/<prefix>/<YYYY-MM-DD>/<CUSTOMER>/<search>_<job id>_<timeframe>.csv.zip
+s3://<bucket>/<prefix>/<YYYY-MM-DD>/<CUSTOMER>/<search>_<job id>_<timeframe>_summary.csv.zip
+s3://<bucket>/<prefix>/<YYYY-MM-DD>/<CUSTOMER>/<search>_<job id>_<timeframe>_counts.csv.zip
 ```
 
-The customer segment is omitted when a search has no customer. Artifacts are
-uploaded exactly as stored (zipped when `ZIP_EXPORTS` is on), so the S3 copy
-matches the downloadable file byte for byte.
+The date folder is the **UTC day the extraction window starts on**, not the day
+the upload ran. A Dec 8 daily run that is retried on Dec 10 still lands under
+`2026-12-08/`, so each customer's daily extracts sit together. A window that
+crosses midnight stays in the day it started in; the filename carries the full
+range.
+
+The customer segment is upper-cased and S3-safe (`[A-Za-z0-9._-]`); a search
+with no customer uses `UNASSIGNED`. Artifacts are uploaded exactly as stored
+(zipped when `ZIP_EXPORTS` is on), so the S3 copy matches the downloadable file
+byte for byte.
+
+Existing objects keep the old `<prefix>/<customer>/<file>` layout; the change
+applies to new uploads and to **Retry upload**.
 
 ## When it runs
 
