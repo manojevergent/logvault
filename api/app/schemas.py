@@ -38,6 +38,17 @@ class CredentialCreate(BaseModel):
     owner_scope: Literal["shared", "personal"] = "shared"
 
 
+class CredentialUpdate(BaseModel):
+    """Every field optional: omitted ones keep their current value. A new
+    refresh_token replaces the stored one and invalidates the cached access
+    token."""
+
+    label: str | None = None
+    org_slug: str | None = None
+    refresh_token: str | None = None
+    owner_scope: Literal["shared", "personal"] | None = None
+
+
 class CredentialOut(BaseModel):
     id: int
     label: str

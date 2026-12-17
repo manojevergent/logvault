@@ -16,7 +16,12 @@ from app.database import get_db
 from app.deps import require_admin
 from app.last9_oauth import refresh_access_token, token_status
 from app.models import IndexTarget, Last9Credential, User
-from app.schemas import CredentialCreate, CredentialOut, TestConnectionResult
+from app.schemas import (
+    CredentialCreate,
+    CredentialOut,
+    CredentialUpdate,
+    TestConnectionResult,
+)
 
 router = APIRouter(prefix="/credentials", tags=["credentials"])
 
@@ -68,6 +73,53 @@ def create_credential(
 def list_credentials(db: Session = Depends(get_db)) -> list[CredentialOut]:
     creds = db.scalars(select(Last9Credential).order_by(Last9Credential.created_at.desc())).all()
     return [_to_out(c) for c in creds]
+
+
+@router.put("/{cred_id}", response_model=CredentialOut)
+def update_credential(
+    cred_id: int,
+    body: CredentialUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+) -> CredentialOut:
+    """Edit a credential in place. Changing the org or replacing the refresh
+    token drops the cached access token, so the next request refreshes against
+    the new org/token instead of reusing a token minted for the old one."""
+    cred = _get_or_404(db, cred_id)
+    fields = body.model_dump(exclude_unset=True)
+    if "label" in fields:
+        label = (fields["label"] or "").strip()
+        if not label:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "label is required")
+        cred.label = label
+    if "org_slug" in fields:
+        org_slug = (fields["org_slug"] or "").strip()
+        if not org_slug:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "org slug is required")
+        if org_slug != cred.org_slug:
+            cred.org_slug = org_slug
+            cred.encrypted_access_token = None
+            cred.access_token_expires_at = None
+    if "owner_scope" in fields and fields["owner_scope"]:
+        cred.owner_scope = fields["owner_scope"]
+    if "refresh_token" in fields and fields["refresh_token"] is not None:
+        token = fields["refresh_token"].strip()
+        if token:
+            cred.encrypted_refresh_token = crypto.encrypt(token)
+            cred.refresh_token_last4 = token[-4:]
+            cred.encrypted_access_token = None
+            cred.access_token_expires_at = None
+    audit.record(
+        db,
+        "update",
+        "credential",
+        cred.id,
+        {"label": cred.label, "org_slug": cred.org_slug},
+        user_id=user.email,
+    )
+    db.commit()
+    db.refresh(cred)
+    return _to_out(cred)
 
 
 @router.delete("/{cred_id}", status_code=status.HTTP_204_NO_CONTENT)

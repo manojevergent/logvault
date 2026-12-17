@@ -100,6 +100,8 @@ export type CredentialInput = {
   owner_scope: "shared" | "personal";
 };
 
+export type CredentialUpdateInput = Partial<CredentialInput>;
+
 export type TestResult = {
   ok: boolean;
   message: string;
@@ -110,6 +112,8 @@ export type TestResult = {
 export const listCredentials = () => req<Credential[]>("/credentials");
 export const createCredential = (body: CredentialInput) =>
   req<Credential>("/credentials", { method: "POST", body: JSON.stringify(body) });
+export const updateCredential = (id: number, body: CredentialUpdateInput) =>
+  req<Credential>(`/credentials/${id}`, { method: "PUT", body: JSON.stringify(body) });
 export const deleteCredential = (id: number) =>
   req<void>(`/credentials/${id}`, { method: "DELETE" });
 export const testCredential = (id: number) =>

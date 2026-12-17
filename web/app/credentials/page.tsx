@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, KeyRound, Loader2, Plus, Trash2, XCircle, Zap } from "lucide-react";
+import { CheckCircle2, KeyRound, Loader2, Pencil, Plus, Trash2, XCircle, Zap } from "lucide-react";
 import * as React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import {
   deleteCredential,
   listCredentials,
   testCredential,
+  updateCredential,
 } from "@/lib/api";
 
 const STATUS_TONE: Record<TokenStatus, "success" | "warning" | "danger" | "neutral"> = {
@@ -94,6 +95,13 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
 
 function CredentialRow({ cred, onChange }: { cred: Credential; onChange: () => void }) {
   const [flash, setFlash] = React.useState<{ ok: boolean; message: string } | null>(null);
+  const [editing, setEditing] = React.useState(false);
+  const [form, setForm] = React.useState({
+    label: cred.label,
+    org_slug: cred.org_slug,
+    refresh_token: "",
+    owner_scope: cred.owner_scope,
+  });
 
   const test = useMutation({
     mutationFn: () => testCredential(cred.id),
@@ -104,10 +112,93 @@ function CredentialRow({ cred, onChange }: { cred: Credential; onChange: () => v
     onError: (e: Error) => setFlash({ ok: false, message: e.message }),
   });
 
+  const save = useMutation({
+    mutationFn: () =>
+      updateCredential(cred.id, {
+        label: form.label.trim(),
+        org_slug: form.org_slug.trim(),
+        owner_scope: form.owner_scope as "shared" | "personal",
+        ...(form.refresh_token.trim() ? { refresh_token: form.refresh_token.trim() } : {}),
+      }),
+    onSuccess: (updated) => {
+      setEditing(false);
+      setForm({
+        label: updated.label,
+        org_slug: updated.org_slug,
+        refresh_token: "",
+        owner_scope: updated.owner_scope,
+      });
+      setFlash({ ok: true, message: "Saved" });
+      onChange();
+    },
+    onError: (e: Error) => setFlash({ ok: false, message: e.message }),
+  });
+
   const del = useMutation({
     mutationFn: () => deleteCredential(cred.id),
     onSuccess: onChange,
   });
+
+  const validEdit = form.label.trim() && form.org_slug.trim();
+
+  if (editing) {
+    return (
+      <Card>
+        <CardContent className="p-4">
+          <form
+            className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (validEdit) save.mutate();
+            }}
+          >
+            <Field label="Label">
+              <Input
+                value={form.label}
+                onChange={(e) => setForm({ ...form, label: e.target.value })}
+              />
+            </Field>
+            <Field label="Org slug">
+              <Input
+                value={form.org_slug}
+                onChange={(e) => setForm({ ...form, org_slug: e.target.value })}
+              />
+            </Field>
+            <Field label={`Refresh token (leave blank to keep ${cred.refresh_token_preview})`} className="sm:col-span-2">
+              <Input
+                type="password"
+                value={form.refresh_token}
+                onChange={(e) => setForm({ ...form, refresh_token: e.target.value })}
+                placeholder="Paste a new refresh token only to replace it"
+              />
+            </Field>
+            <Field label="Scope">
+              <select
+                className={fieldClass}
+                value={form.owner_scope}
+                onChange={(e) => setForm({ ...form, owner_scope: e.target.value })}
+              >
+                <option value="shared">Shared with team</option>
+                <option value="personal">Personal</option>
+              </select>
+            </Field>
+            <div className="flex items-end gap-2">
+              <Button type="submit" disabled={!validEdit || save.isPending}>
+                {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                Save
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => setEditing(false)} disabled={save.isPending}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+          {save.isError && (
+            <p className="mt-2 text-xs text-danger">{(save.error as Error).message}</p>
+          )}
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <Card>
@@ -137,6 +228,23 @@ function CredentialRow({ cred, onChange }: { cred: Credential; onChange: () => v
           )}
         </div>
         <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setForm({
+                label: cred.label,
+                org_slug: cred.org_slug,
+                refresh_token: "",
+                owner_scope: cred.owner_scope,
+              });
+              setFlash(null);
+              setEditing(true);
+            }}
+            aria-label="Edit credential"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
           <Button
             size="sm"
             variant="outline"
