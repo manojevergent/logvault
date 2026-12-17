@@ -12,7 +12,7 @@ import { Input, Label, fieldClass } from "@/components/ui/input";
 import { FilterTemplate, createGroup, listIndexes, listTemplates } from "@/lib/api";
 import { PRESETS, Tz, epochToLocal, formatEpoch, localToEpoch } from "@/lib/time";
 
-const MAX_GROUP = 50;
+const MAX_GROUP = 200;
 
 export default function NewGroupPage() {
   const router = useRouter();

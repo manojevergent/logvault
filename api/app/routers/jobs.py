@@ -330,9 +330,9 @@ def create_job(
 
 
 # One request queuing dozens of multi-hour extractions is how a mistaken click
-# turns into a Last9 bill and a saturated worker pool. Fifty is far above any
-# real invoice batch (13 searches) while still catching accidents.
-MAX_BATCH_ITEMS = 50
+# turns into a Last9 bill and a saturated worker pool. Two hundred is above the
+# full saved-search library (71 and growing) while still catching accidents.
+MAX_BATCH_ITEMS = 200
 
 
 def _resolve_batch_plans(
