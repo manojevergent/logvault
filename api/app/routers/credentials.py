@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import audit, crypto, last9_config
 from app.database import get_db
 from app.deps import require_admin
 from app.last9_oauth import refresh_access_token, token_status
-from app.models import IndexTarget, Last9Credential, User
+from app.models import FilterTemplate, IndexTarget, Last9Credential, Schedule, User
 from app.schemas import (
     CredentialCreate,
     CredentialOut,
@@ -131,10 +131,25 @@ def delete_credential(
     # No FK on these columns, so a delete used to silently orphan whatever
     # pointed at it — the index target kept handing the dead id to the wizard.
     used_by = db.scalars(select(IndexTarget.name).where(IndexTarget.credential_id == cred_id)).all()
-    if used_by:
+    used_searches = db.scalar(
+        select(func.count()).select_from(FilterTemplate).where(FilterTemplate.credential_id == cred_id)
+    ) or 0
+    used_schedules = db.scalar(
+        select(func.count()).select_from(Schedule).where(Schedule.credential_id == cred_id)
+    ) or 0
+    if used_by or used_searches or used_schedules:
+        parts: list[str] = []
+        if used_by:
+            parts.append(f"{len(used_by)} index target(s): {', '.join(used_by)}")
+        if used_searches:
+            parts.append(f"{used_searches} saved search(es)")
+        if used_schedules:
+            parts.append(f"{used_schedules} schedule(s)")
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            f"credential is used by index target(s): {', '.join(used_by)}",
+            "credential is still in use by "
+            + "; ".join(parts)
+            + " — reassign or delete those first",
         )
     db.delete(_get_or_404(db, cred_id))
     audit.record(db, "delete", "credential", cred_id, user_id=user.email)

@@ -233,7 +233,12 @@ function SidebarBody({
           </button>
         ) : (
           <div className="flex items-center justify-between gap-2">
-            <p className="font-mono text-[11px] text-muted-foreground">v0.1.0 · internal</p>
+            <div className="min-w-0">
+              <p className="truncate text-[11px] font-medium text-muted-foreground">
+                Evergent Technologies
+              </p>
+              <p className="font-mono text-[10px] text-muted-foreground/80">v0.1.0 · internal</p>
+            </div>
             <button
               type="button"
               onClick={onToggle}

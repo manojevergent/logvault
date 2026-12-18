@@ -137,6 +137,7 @@ function CredentialRow({ cred, onChange }: { cred: Credential; onChange: () => v
   const del = useMutation({
     mutationFn: () => deleteCredential(cred.id),
     onSuccess: onChange,
+    onError: (e: Error) => setFlash({ ok: false, message: e.message }),
   });
 
   const validEdit = form.label.trim() && form.org_slug.trim();
