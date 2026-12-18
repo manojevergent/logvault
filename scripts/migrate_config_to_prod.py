@@ -178,6 +178,9 @@ def main() -> None:
                     cred_map[c.id] = created["id"]
                     cred_by_label[created["label"]] = created
                     cred_by_org[created["org_slug"]] = created
+                else:
+                    # Placeholder so downstream dry-run mapping doesn't warn.
+                    cred_map[c.id] = -c.id
                 counts["creds_created"] += 1
 
     def target_cred_id(local_id: int | None) -> int | None:
@@ -230,6 +233,8 @@ def main() -> None:
                 created = _must("POST", f"{base}/indexes", token, payload)
                 index_map[idx.id] = created["id"]
                 index_by_key[(idx.name, idx.region_code)] = created
+            else:
+                index_map[idx.id] = -idx.id
             counts["idx_created"] += 1
 
     # 3. Saved searches -------------------------------------------------------
