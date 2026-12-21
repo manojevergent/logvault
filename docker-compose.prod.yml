@@ -49,6 +49,8 @@ services:
         # Next inlines NEXT_PUBLIC_* at build time, so it must be present here
         # and not only at runtime.
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+        NEXT_PUBLIC_BUILD_NUMBER: ${NEXT_PUBLIC_BUILD_NUMBER:-local}
+        NEXT_PUBLIC_BUILD_COMMIT: ${NEXT_PUBLIC_BUILD_COMMIT:-dev}
     environment:
       NODE_ENV: production
     volumes: !reset []                 # drop the source bind mount + .next volume

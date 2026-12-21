@@ -25,6 +25,7 @@ import {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import * as React from "react";
+import { APP_VERSION, BUILD_COMMIT, BUILD_NUMBER } from "@/lib/build-info";
 import { cn } from "@/lib/utils";
 
 type NavItem = {
@@ -237,7 +238,9 @@ function SidebarBody({
               <p className="truncate text-[11px] font-medium text-muted-foreground">
                 Evergent Technologies
               </p>
-              <p className="font-mono text-[10px] text-muted-foreground/80">v0.1.0 · internal</p>
+              <p className="font-mono text-[10px] text-muted-foreground/80">
+                v{APP_VERSION} · build {BUILD_NUMBER} | {BUILD_COMMIT}
+              </p>
             </div>
             <button
               type="button"

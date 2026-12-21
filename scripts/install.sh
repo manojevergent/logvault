@@ -539,8 +539,12 @@ else
   # base URL has to be present here — setting it only at runtime has no effect.
   run sudo -u "$APP_USER" bash -c \
     "cd '$APP_DIR/web' && (npm ci --no-audit --no-fund || npm install --no-audit --no-fund)"
+  # Build metadata inlined into the sidebar footer. Read from the release
+  # checkout (the synced APP_DIR has no .git); fall back to explicit env/unknown.
+  BUILD_NUMBER="${NEXT_PUBLIC_BUILD_NUMBER:-$(git -C "$REPO_DIR" rev-list --count HEAD 2>/dev/null || echo local)}"
+  BUILD_COMMIT="${NEXT_PUBLIC_BUILD_COMMIT:-$(git -C "$REPO_DIR" rev-parse --short HEAD 2>/dev/null || echo dev)}"
   run sudo -u "$APP_USER" bash -c \
-    "cd '$APP_DIR/web' && NEXT_PUBLIC_API_BASE_URL='$API_BASE_URL' NEXT_TELEMETRY_DISABLED=1 npm run build"
+    "cd '$APP_DIR/web' && NEXT_PUBLIC_API_BASE_URL='$API_BASE_URL' NEXT_PUBLIC_BUILD_NUMBER='$BUILD_NUMBER' NEXT_PUBLIC_BUILD_COMMIT='$BUILD_COMMIT' NEXT_TELEMETRY_DISABLED=1 npm run build"
   # `output: "standalone"` writes a server plus the node_modules it needs; the
   # static assets and public files are not copied by Next and must be added.
   if [[ -d "$APP_DIR/web/.next/standalone" ]]; then
