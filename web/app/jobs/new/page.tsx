@@ -8,6 +8,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FieldGroup, Input, Label, fieldClass } from "@/components/ui/input";
+import { IndexMultiPicker } from "@/components/index-multi-picker";
 import {
   OutputColumnsEditor,
   orderBySeq,
@@ -167,20 +168,30 @@ export default function NewJobPage() {
 
   const [credentialId, setCredentialId] = React.useState<number | "">("");
   const [region, setRegion] = React.useState("");
-  const [indexId, setIndexId] = React.useState<number | "">("");
+  const [indexIds, setIndexIds] = React.useState<number[]>([]);
 
-  // Unfiltered: the source picker is the one control, so it lists every
-  // profile and the region comes from whichever is chosen.
+  // Unfiltered: the source picker lists every profile grouped by region.
   const { data: allIndexes } = useQuery({
     queryKey: ["indexes", ""],
     queryFn: () => listIndexes(),
   });
-  const selectedIndex = allIndexes?.find((i) => i.id === indexId);
+  const selectedIndexes = React.useMemo(
+    () => (allIndexes ?? []).filter((i) => indexIds.includes(i.id)),
+    [allIndexes, indexIds]
+  );
+  const selectedIndex = selectedIndexes[0];
   // The source profile owns the credential — derive it rather than trust the
   // stored one. A clone (or the last-used prefill) otherwise carries a
   // credential id that was valid when the job ran and has since been deleted,
   // which the worker only discovers an hour in as "missing credential/index".
   const effectiveCredentialId = selectedIndex?.credential_id ?? credentialId;
+  const credentialConflict = selectedIndexes.some(
+    (i) =>
+      i.credential_id != null &&
+      selectedIndex?.credential_id != null &&
+      i.credential_id !== selectedIndex.credential_id
+  );
+  const sourceNames = selectedIndexes.map((i) => i.name).join(", ");
 
   // UTC by default: the application timestamps its logs in UTC, so a range
   // typed in UTC is the one that lines up with what's actually in the index.
@@ -294,15 +305,20 @@ export default function NewJobPage() {
     setIdsText(tpl.ids.join("\n"));
     setMessageTypesText(tpl.message_types.join("\n"));
     setS3ProfileId(tpl.s3_profile_id ?? "");
-    // A saved search is a complete recipe, including the index it was built on.
-    // Leaving whatever source was already selected queried a different index
-    // and silently returned zero rows.
-    if (tpl.index_target_id != null) {
-      const savedSource = allIndexes?.find((i) => i.id === tpl.index_target_id);
-      if (savedSource) {
-        setIndexId(savedSource.id);
-        setRegion(savedSource.region_code);
-        if (savedSource.credential_id) setCredentialId(savedSource.credential_id);
+    // A saved search is a complete recipe, including the index(es) it was
+    // built on. Leaving whatever source was already selected queried a
+    // different index and silently returned zero rows.
+    const savedIds = tpl.index_target_ids?.length
+      ? tpl.index_target_ids
+      : tpl.index_target_id != null
+        ? [tpl.index_target_id]
+        : [];
+    if (savedIds.length) {
+      const savedSources = (allIndexes ?? []).filter((i) => savedIds.includes(i.id));
+      if (savedSources.length) {
+        setIndexIds(savedSources.map((i) => i.id));
+        setRegion(savedSources[0].region_code);
+        if (savedSources[0].credential_id) setCredentialId(savedSources[0].credential_id);
       }
     }
     // The regex is the laborious part of a search, so a saved one comes back
@@ -359,7 +375,8 @@ export default function NewJobPage() {
       // loads come pre-filled with its source.
       credential_id: effectiveCredentialId === "" ? null : Number(effectiveCredentialId),
       region_code: region || null,
-      index_target_id: indexId === "" ? null : Number(indexId),
+      index_target_id: indexIds.length ? indexIds[0] : null,
+      index_target_ids: indexIds,
       s3_profile_id: s3ProfileId === "" ? null : Number(s3ProfileId),
       aggregation: aggEnabled
         ? {
@@ -469,7 +486,7 @@ export default function NewJobPage() {
     if (!name) return;
     // The source is part of the saved search; the button already requires one,
     // and this guard keeps a cleared source from slipping through.
-    if (indexId === "") return;
+    if (indexIds.length === 0) return;
     saveTemplate.reset();
     const existing = findTemplateByName(name);
     if (existing) {
@@ -807,7 +824,10 @@ export default function NewJobPage() {
     setCustomer(cloneJob.filter_spec.customer ?? "");
     setCredentialId(cloneJob.credential_id);
     setRegion(cloneJob.region_code);
-    setIndexId(cloneJob.index_target_id);
+    const cloneIndexIds = cloneJob.index_target_ids?.length
+      ? cloneJob.index_target_ids
+      : [cloneJob.index_target_id];
+    setIndexIds(cloneIndexIds);
     setS3ProfileId(cloneJob.s3_profile_id ?? "");
     setPhrases((cloneJob.filter_spec.phrases ?? []).flatMap(splitWords));
     setExactPhrases(cloneJob.filter_spec.exact_phrases ?? []);
@@ -921,7 +941,8 @@ export default function NewJobPage() {
 
   const canRun =
     effectiveCredentialId !== "" &&
-    indexId !== "" &&
+    indexIds.length > 0 &&
+    !credentialConflict &&
     validRange &&
     pipeline !== null &&
     aggValid &&
@@ -931,7 +952,8 @@ export default function NewJobPage() {
     mutationFn: (preview: boolean) =>
       createJob({
         credential_id: Number(effectiveCredentialId),
-        index_target_id: Number(indexId),
+        index_target_id: indexIds[0],
+        index_target_ids: indexIds,
         region_code: region,
         start_epoch: start,
         end_epoch: end,
@@ -998,15 +1020,28 @@ export default function NewJobPage() {
   // if the source is changed afterwards, both Filter and Review warn, because a
   // different index silently returns zero rows rather than an error.
   const loadedTemplate = templates?.find((t) => t.id === templateId);
-  const savedTemplateSource = allIndexes?.find((i) => i.id === loadedTemplate?.index_target_id);
+  const savedTemplateIds = loadedTemplate
+    ? loadedTemplate.index_target_ids?.length
+      ? loadedTemplate.index_target_ids
+      : loadedTemplate.index_target_id != null
+        ? [loadedTemplate.index_target_id]
+        : []
+    : [];
+  const savedTemplateSources =
+    allIndexes?.filter((i) => savedTemplateIds.includes(i.id)) ?? [];
+  const sameSourceSet =
+    indexIds.length === savedTemplateIds.length &&
+    selectedIndexes.every((i) => savedTemplateIds.includes(i.id));
   const sourceMismatch =
-    indexId !== "" && savedTemplateSource != null && savedTemplateSource.id !== indexId;
+    indexIds.length > 0 && savedTemplateIds.length > 0 && !sameSourceSet;
 
   function useSavedSource() {
-    if (!savedTemplateSource) return;
-    setIndexId(savedTemplateSource.id);
-    setRegion(savedTemplateSource.region_code);
-    if (savedTemplateSource.credential_id) setCredentialId(savedTemplateSource.credential_id);
+    if (!savedTemplateSources.length) return;
+    setIndexIds(savedTemplateSources.map((i) => i.id));
+    setRegion(savedTemplateSources[0].region_code);
+    if (savedTemplateSources[0].credential_id) {
+      setCredentialId(savedTemplateSources[0].credential_id);
+    }
   }
 
   const positiveCount =
@@ -1020,12 +1055,13 @@ export default function NewJobPage() {
     ...effectiveExcludeExact.map((p) => `NOT "${p}"`),
   ];
 
-  const step1Done = indexId !== "" && effectiveCredentialId !== "" && validRange;
+  const step1Done =
+    indexIds.length > 0 && effectiveCredentialId !== "" && !credentialConflict && validRange;
   const step2Done = searchLabel.trim() !== "" && pipeline !== null;
   const step3Done = aggValid;
 
   const stepSummary: Record<StepNumber, string> = {
-    1: selectedIndex ? `${selectedIndex.name} · ${selectedIndex.region_code}` : "No source chosen",
+    1: selectedIndex ? `${sourceNames} · ${selectedIndex.region_code}` : "No source chosen",
     2:
       positiveCount === 0
         ? "No filter clauses yet"
@@ -1051,13 +1087,15 @@ export default function NewJobPage() {
   };
   const stepBlocker: Record<StepNumber, string | null> = {
     1:
-      indexId === ""
+      indexIds.length === 0
         ? "Choose a source to continue."
-        : effectiveCredentialId === ""
-          ? "Choose a credential for this source."
-          : !validRange
-            ? "The end of the window must be after the start."
-            : null,
+        : credentialConflict
+          ? "Selected indexes use different credentials — pick indexes from the same connection."
+          : effectiveCredentialId === ""
+            ? "Choose a credential for this source."
+            : !validRange
+              ? "The end of the window must be after the start."
+              : null,
     2:
       searchLabel.trim() === ""
         ? "Give this extraction a name."
@@ -1081,7 +1119,11 @@ export default function NewJobPage() {
   }
 
   const reviewBlockers = [
-    indexId === "" && { text: "Choose a source", to: 1 as StepNumber },
+    indexIds.length === 0 && { text: "Choose a source", to: 1 as StepNumber },
+    credentialConflict && {
+      text: "Selected indexes use different credentials",
+      to: 1 as StepNumber,
+    },
     effectiveCredentialId === "" && { text: "Choose a credential", to: 1 as StepNumber },
     !validRange && { text: "The time window is invalid", to: 1 as StepNumber },
     searchLabel.trim() === "" && { text: "Name the extraction", to: 2 as StepNumber },
@@ -1126,7 +1168,7 @@ export default function NewJobPage() {
       {/* The rail summary is hidden on narrow screens; keep the same three
           facts in one line so the run still has context while stepping. */}
       <p className="mb-4 text-xs text-muted-foreground lg:hidden">
-        {selectedIndex?.name ?? "No source"} · {totalChunks} chunk
+        {sourceNames || "No source"} · {totalChunks} chunk
         {totalChunks === 1 ? "" : "s"} · {format === "bigquery" ? "BigQuery" : format.toUpperCase()}{" "}
         · {s3Label}
       </p>
@@ -1161,8 +1203,8 @@ export default function NewJobPage() {
                 <span>
                   Source{" "}
                   <strong className="text-foreground">
-                    {savedTemplateSource
-                      ? `${savedTemplateSource.name} · ${savedTemplateSource.region_code}`
+                    {savedTemplateSources.length
+                      ? `${savedTemplateSources.map((i) => i.name).join(", ")} · ${savedTemplateSources[0].region_code}`
                       : "not saved — pick one in step 1"}
                   </strong>
                 </span>
@@ -1317,76 +1359,62 @@ export default function NewJobPage() {
 
         <div className="min-w-0">
           <StepCard n={1} active={step === 1}>
-            {/* One source profile carries region + index + credential. */}
+            {/* One or more source profiles in the same region; the first selected
+                profile carries region + credential. */}
             <StepGroup title="Source">
-              <Field label="Source" className="sm:col-span-2">
-                <select
-                  className={fieldClass}
-                  value={indexId}
-                  onChange={(e) => {
-                    const id = e.target.value ? Number(e.target.value) : "";
-                    setIndexId(id);
-                    const picked = allIndexes?.find((i) => i.id === id);
-                    if (picked) {
-                      setRegion(picked.region_code);
-                      // Only when the profile names one; otherwise the picker below
-                      // stays visible so an older target can still be used.
-                      if (picked.credential_id) setCredentialId(picked.credential_id);
-                    }
+              <div className="sm:col-span-2">
+                <IndexMultiPicker
+                  indexes={allIndexes ?? []}
+                  region={region}
+                  onRegionChange={(next) => {
+                    setRegion(next);
+                    setIndexIds([]);
                   }}
-                >
-                  <option value="">Select a source…</option>
-                  {allIndexes?.map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {i.name} · {i.region_code}
-                      {i.credential_label ? ` · ${i.credential_label}` : ""}
-                    </option>
-                  ))}
-                </select>
-                {selectedIndex && (
-                  <p className="text-xs text-muted-foreground">
-                    {selectedIndex.region_code} · index{" "}
-                    <span className="font-mono">
-                      {selectedIndex.physical_index ||
-                        (selectedIndex.full_index_string
-                          ? selectedIndex.name
-                          : "Default (org default)")}
-                    </span>
-                    {selectedIndex.credential_label ? (
-                      <> · credential {selectedIndex.credential_label}</>
-                    ) : null}
+                  value={indexIds}
+                  onChange={(ids) => {
+                    setIndexIds(ids);
+                    const first = (allIndexes ?? []).find((i) => ids.includes(i.id));
+                    if (first?.credential_id) setCredentialId(first.credential_id);
+                  }}
+                />
+                {selectedIndexes.length > 0 && (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {selectedIndexes.length === 1
+                      ? `${selectedIndex?.name} · ${selectedIndex?.region_code}`
+                      : `${selectedIndexes.length} indexes selected in ${region}`}
+                    {selectedIndex?.credential_label
+                      ? ` · credential ${selectedIndex.credential_label}`
+                      : ""}
                   </p>
                 )}
-              </Field>
-              {/* The loaded search remembers where it was built — one click pulls
-              that source in, instead of re-picking it every time. */}
-              {(() => {
-                const loaded = templates?.find((t) => t.id === templateId);
-                const savedIdx = allIndexes?.find((i) => i.id === loaded?.index_target_id);
-                if (!loaded?.index_target_id || !savedIdx || savedIdx.id === indexId) return null;
-                return (
-                  <p className="text-xs text-muted-foreground sm:col-span-2">
-                    Saved with this search:{" "}
-                    <span className="font-medium text-foreground">
-                      {savedIdx.name} · {savedIdx.region_code}
-                    </span>{" "}
-                    <button
-                      type="button"
-                      className="text-primary underline"
-                      onClick={() => {
-                        setIndexId(savedIdx.id);
-                        setRegion(savedIdx.region_code);
-                        if (savedIdx.credential_id) setCredentialId(savedIdx.credential_id);
-                      }}
-                    >
-                      Use saved source
-                    </button>
+                {credentialConflict && (
+                  <p className="mt-2 text-xs text-danger">
+                    These indexes belong to different credentials. Pick indexes from the same Last9
+                    connection, or edit the index targets under{" "}
+                    <Link href="/indexes" className="underline">
+                      Indexes
+                    </Link>
+                    .
                   </p>
-                );
-              })()}
+                )}
+              </div>
+              {/* The loaded search remembers where it was built — one click pulls
+                  that source in, instead of re-picking it every time. */}
+              {sourceMismatch && savedTemplateSources.length > 0 && (
+                <p className="text-xs text-muted-foreground sm:col-span-2">
+                  Saved with this search:{" "}
+                  <span className="font-medium text-foreground">
+                    {savedTemplateSources.map((i) => i.name).join(", ")} ·{" "}
+                    {savedTemplateSources[0].region_code}
+                  </span>{" "}
+                  <button type="button" className="text-primary underline" onClick={useSavedSource}>
+                    Use saved source
+                  </button>
+                </p>
+              )}
               {/* Only asked for when the chosen source doesn't name a credential —
-              targets created before profiles existed. */}
-              {(!selectedIndex || !selectedIndex.credential_id) && (
+                  targets created before profiles existed. */}
+              {(!selectedIndex || selectedIndexes.some((i) => !i.credential_id)) && (
                 <Field label="Credential" className="sm:col-span-2">
                   <select
                     className={fieldClass}
@@ -1402,7 +1430,7 @@ export default function NewJobPage() {
                   </select>
                   {selectedIndex && (
                     <p className="text-xs text-muted-foreground">
-                      This source has no credential set — add one on the{" "}
+                      Some selected sources have no credential set — add one on the{" "}
                       <Link href="/indexes" className="underline">
                         Indexes
                       </Link>{" "}
@@ -1511,7 +1539,7 @@ export default function NewJobPage() {
                     </div>
                     <Button
                       size="sm"
-                      disabled={!templateName.trim() || saveTemplate.isPending || indexId === ""}
+                      disabled={!templateName.trim() || saveTemplate.isPending || indexIds.length === 0}
                       onClick={startSaveAsSearch}
                     >
                       {saveTemplate.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -1528,13 +1556,13 @@ export default function NewJobPage() {
                     // A parse pattern alone is worth saving — it is the laborious
                     // part, and it stands on its own without any filter.
                     // A customer is mandatory: it files the search's extracts.
-                    disabled={!hasSomethingToSave || !customer.trim() || indexId === ""}
+                    disabled={!hasSomethingToSave || !customer.trim() || indexIds.length === 0}
                     onClick={() => {
                       setTemplateName(searchLabel);
                       setSavingTemplate(true);
                     }}
                     title={
-                      indexId === ""
+                      indexIds.length === 0
                         ? "Pick a source in step 1 — saved searches remember the index they run against"
                         : customer.trim()
                           ? "Save the current filters, source and parse pattern as a reusable search"
@@ -1562,7 +1590,7 @@ export default function NewJobPage() {
                 </div>
                 {hasSomethingToSave && !savingTemplate && (
                   <>
-                    {indexId === "" && (
+                    {indexIds.length === 0 && (
                       <p className="text-xs text-danger">
                         Pick a source so this search keeps its index.
                       </p>
@@ -1592,11 +1620,12 @@ export default function NewJobPage() {
                   <p>
                     <strong>{loadedTemplate?.name}</strong> was built on{" "}
                     <strong>
-                      {savedTemplateSource?.name} · {savedTemplateSource?.region_code}
+                      {savedTemplateSources.map((i) => i.name).join(", ")} ·{" "}
+                      {savedTemplateSources[0]?.region_code}
                     </strong>
                     , but the current source is{" "}
-                    <strong>{selectedIndex?.name ?? "not chosen"}</strong>. A different index can
-                    match nothing and still finish successfully.
+                    <strong>{sourceNames || "not chosen"}</strong>. A different index can match
+                    nothing and still finish successfully.
                   </p>
                   <button
                     type="button"
@@ -1608,13 +1637,12 @@ export default function NewJobPage() {
                 </div>
               )}
 
-              {loadedTemplate?.index_target_id != null &&
-                savedTemplateSource &&
-                !sourceMismatch && (
+              {savedTemplateIds.length > 0 && savedTemplateSources.length > 0 && !sourceMismatch && (
                   <p className="text-xs text-muted-foreground sm:col-span-2">
                     Running against this search&apos;s saved source:{" "}
                     <strong>
-                      {savedTemplateSource.name} · {savedTemplateSource.region_code}
+                      {savedTemplateSources.map((i) => i.name).join(", ")} ·{" "}
+                      {savedTemplateSources[0].region_code}
                     </strong>
                     .{" "}
                     <button
@@ -2163,12 +2191,12 @@ export default function NewJobPage() {
                               !aggValid ||
                               !customer.trim() ||
                               !searchLabel.trim() ||
-                              indexId === "" ||
+                              indexIds.length === 0 ||
                               updateExistingTemplate.isPending
                             }
                             onClick={startSaveExistingChanges}
                             title={
-                              indexId === ""
+                              indexIds.length === 0
                                 ? "Pick a source in step 1 first — the search stores its index"
                                 : customer.trim()
                                   ? undefined
@@ -2303,10 +2331,11 @@ export default function NewJobPage() {
             {sourceMismatch && (
               <div className="border border-warning/40 bg-warning/10 p-3 text-xs">
                 <p>
-                  Running against <strong>{selectedIndex?.name}</strong>, but{" "}
+                  Running against <strong>{sourceNames}</strong>, but{" "}
                   <strong>{loadedTemplate?.name}</strong> was built on{" "}
                   <strong>
-                    {savedTemplateSource?.name} · {savedTemplateSource?.region_code}
+                    {savedTemplateSources.map((i) => i.name).join(", ")} ·{" "}
+                    {savedTemplateSources[0]?.region_code}
                   </strong>
                   . This can return no rows.
                 </p>
@@ -2322,12 +2351,12 @@ export default function NewJobPage() {
 
             <div className="grid gap-3 sm:grid-cols-2">
               <ReviewBlock title="Source" onEdit={() => goToStep(1)}>
-                <p className="font-medium">{selectedIndex?.name ?? "Not chosen"}</p>
+                <p className="font-medium">{sourceNames || "Not chosen"}</p>
                 <p className="text-xs text-muted-foreground">
-                  {selectedIndex
-                    ? `${selectedIndex.region_code} · ${
-                        selectedIndex.physical_index || selectedIndex.name
-                      }`
+                  {selectedIndexes.length > 0
+                    ? `${region} · ${selectedIndexes
+                        .map((i) => i.physical_index || i.name)
+                        .join(", ")}`
                     : "Pick a source in step 1."}
                 </p>
                 <p className="text-xs text-muted-foreground">Credential: {credentialLabel}</p>

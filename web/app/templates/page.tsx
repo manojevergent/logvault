@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { FieldGroup, Input, Label, fieldClass } from "@/components/ui/input";
+import { IndexMultiPicker } from "@/components/index-multi-picker";
 import {
   FilterTemplate,
   Job,
@@ -436,17 +437,27 @@ function TemplateEditForm({
   });
   const { data: credentials } = useQuery({ queryKey: ["credentials"], queryFn: listCredentials });
   const { data: s3Profiles } = useQuery({ queryKey: ["s3-profiles"], queryFn: listS3Profiles });
-  const [sourceIdx, setSourceIdx] = React.useState<number | "">(tpl.index_target_id ?? "");
+  const initialSourceIds = React.useMemo(() => {
+    if (tpl.index_target_ids?.length) return tpl.index_target_ids;
+    return tpl.index_target_id != null ? [tpl.index_target_id] : [];
+  }, [tpl.index_target_id, tpl.index_target_ids]);
+  const [sourceIds, setSourceIds] = React.useState<number[]>(initialSourceIds);
+  const [sourceRegion, setSourceRegion] = React.useState<string>(tpl.region_code ?? "");
   const [sourceCred, setSourceCred] = React.useState<number | "">(tpl.credential_id ?? "");
   const [s3ProfileId, setS3ProfileId] = React.useState<number | "">(tpl.s3_profile_id ?? "");
-  const sourceTarget = allIndexes?.find((i) => i.id === sourceIdx);
+  const sourceTargets = (allIndexes ?? []).filter((i) => sourceIds.includes(i.id));
+  const sourceTarget = sourceTargets[0];
+  React.useEffect(() => {
+    if (!sourceRegion && sourceTarget?.region_code) setSourceRegion(sourceTarget.region_code);
+  }, [sourceRegion, sourceTarget]);
   const resolvedSource = {
     credential_id:
       sourceCred === "" || sourceCred == null
         ? (sourceTarget?.credential_id ?? null)
         : Number(sourceCred),
     region_code: sourceTarget?.region_code ?? tpl.region_code ?? null,
-    index_target_id: sourceIdx === "" ? null : Number(sourceIdx),
+    index_target_id: sourceIds.length ? sourceIds[0] : null,
+    index_target_ids: sourceIds,
   };
 
   const groupBy = splitCsv(groupByText);
@@ -551,6 +562,7 @@ function TemplateEditForm({
         credential_id: resolvedSource.credential_id,
         region_code: resolvedSource.region_code,
         index_target_id: resolvedSource.index_target_id,
+        index_target_ids: resolvedSource.index_target_ids,
         s3_profile_id: s3ProfileId === "" ? null : Number(s3ProfileId),
         aggregation: aggEnabled
           ? {
@@ -611,21 +623,23 @@ function TemplateEditForm({
             )}
           </Field>
           <Field label="Source (saved with the search)">
-            <select
-              className={fieldClass}
-              value={sourceIdx}
-              onChange={(e) => setSourceIdx(e.target.value ? Number(e.target.value) : "")}
-            >
-              <option value="">No source — required to save.</option>
-              {allIndexes?.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.name} · {i.region_code}
-                  {i.credential_label ? ` · ${i.credential_label}` : ""}
-                </option>
-              ))}
-            </select>
+            <IndexMultiPicker
+              indexes={allIndexes ?? []}
+              region={sourceRegion}
+              onRegionChange={(next) => {
+                setSourceRegion(next);
+                setSourceIds([]);
+              }}
+              value={sourceIds}
+              onChange={(ids) => {
+                setSourceIds(ids);
+                const first = (allIndexes ?? []).find((i) => ids.includes(i.id));
+                if (first?.credential_id) setSourceCred("");
+              }}
+            />
             <p className="text-xs text-muted-foreground">
-              The index is stored with the search; loading it selects this source automatically.
+              One or more indexes in the same region are stored with the search; loading it selects
+              these sources automatically.
             </p>
             {resolvedSource.index_target_id == null && (
               <p className="text-xs text-danger">
@@ -634,7 +648,7 @@ function TemplateEditForm({
               </p>
             )}
           </Field>
-          {sourceTarget && !sourceTarget.credential_id && (
+          {sourceTargets.some((i) => !i.credential_id) && (
             <Field label="Credential (source has none)">
               <select
                 className={fieldClass}
@@ -971,15 +985,8 @@ function BatchDialog({
   const [customStart, setCustomStart] = React.useState(epochToLocal(nowSec - 86400, "UTC"));
   const [customEnd, setCustomEnd] = React.useState(epochToLocal(nowSec, "UTC"));
   const [preview, setPreview] = React.useState(false);
-  // Pre-filled from each search's remembered source — the whole point of
-  // saving one. Rows without a remembered source still ask, as before.
-  const [indexByTpl, setIndexByTpl] = React.useState<Record<number, number | "">>(() =>
-    Object.fromEntries(
-      templates
-        .filter((t) => t.index_target_id != null)
-        .map((t) => [t.id, t.index_target_id as number])
-    )
-  );
+  // Blank = use the search's remembered source (which may be several indexes).
+  const [indexByTpl, setIndexByTpl] = React.useState<Record<number, number | "">>({});
   const [credByTpl, setCredByTpl] = React.useState<Record<number, number | "">>(() =>
     Object.fromEntries(
       templates.filter((t) => t.credential_id != null).map((t) => [t.id, t.credential_id as number])
@@ -1004,15 +1011,19 @@ function BatchDialog({
     // A cleared row falls back to the search's remembered source — same rule
     // the API applies, so the dialog never blocks on a search that has one.
     const pickedIdx = indexByTpl[t.id];
-    const idx = allIndexes?.find(
-      (i) => i.id === (pickedIdx === "" || pickedIdx == null ? t.index_target_id : pickedIdx)
-    );
+    const rememberedIds = t.index_target_ids?.length
+      ? t.index_target_ids
+      : t.index_target_id != null
+        ? [t.index_target_id]
+        : [];
+    const ids = pickedIdx === "" || pickedIdx == null ? rememberedIds : [pickedIdx];
+    const idxs = (allIndexes ?? []).filter((i) => ids.includes(i.id));
     const pickedCred = credByTpl[t.id];
     const credId =
       pickedCred === "" || pickedCred == null
-        ? (t.credential_id ?? idx?.credential_id)
+        ? (t.credential_id ?? idxs[0]?.credential_id)
         : Number(pickedCred);
-    return { idx, credId: credId ?? null };
+    return { idx: idxs[0], idxs, credId: credId ?? null };
   }
 
   const rowsReady = templates.every((t) => {
@@ -1024,12 +1035,13 @@ function BatchDialog({
     mutationFn: () =>
       createBatchJobs({
         items: templates.map((t) => {
-          const { idx, credId } = sourceFor(t);
+          const { idxs, credId } = sourceFor(t);
           return {
             template_id: t.id,
             credential_id: Number(credId),
-            index_target_id: Number(idx!.id),
-            region_code: idx!.region_code,
+            index_target_id: Number(idxs[0]!.id),
+            index_target_ids: idxs.map((i) => i.id),
+            region_code: idxs[0]!.region_code,
           };
         }),
         start_epoch: start,
@@ -1191,8 +1203,12 @@ function BatchDialog({
 
                 <div className="space-y-1.5">
                   {templates.map((t) => {
-                    const { idx, credId } = sourceFor(t);
+                    const { idx, idxs, credId } = sourceFor(t);
                     const needsCred = idx && !idx.credential_id && !credId;
+                    const rememberedFirst =
+                      t.index_target_ids?.length && t.index_target_id != null
+                        ? t.index_target_ids[0]
+                        : t.index_target_id;
                     return (
                       <div
                         key={t.id}
@@ -1201,12 +1217,14 @@ function BatchDialog({
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium">{t.name}</p>
                           <p className="font-mono text-xs text-muted-foreground">
-                            {idx ? `${idx.region_code} · ${idx.name}` : "no source picked"}
+                            {idx
+                              ? `${idx.region_code} · ${idxs.map((i) => i.name).join(", ")}`
+                              : "no source picked"}
                           </p>
                         </div>
                         <select
                           className={fieldClass}
-                          value={indexByTpl[t.id] ?? t.index_target_id ?? ""}
+                          value={indexByTpl[t.id] ?? rememberedFirst ?? ""}
                           onChange={(e) =>
                             setIndexByTpl((prev) => ({
                               ...prev,

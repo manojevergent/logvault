@@ -9,7 +9,7 @@ import pytest
 
 import app.routers.jobs as jobs_router
 from app import signing
-from app.models import Job
+from app.models import IndexTarget, Job
 
 pytestmark = pytest.mark.usefixtures("job_refs")
 
@@ -58,6 +58,39 @@ def test_create_queues_job_and_stores_filter(client, monkeypatch):
         "label": "TEST_SEARCH",
     }
     assert data["download_url"] is None
+
+
+def test_create_accepts_multiple_indexes_in_one_region(client, monkeypatch):
+    with client.session_factory() as db:
+        db.add(
+            IndexTarget(
+                id=2,
+                name="other-sg-index",
+                region_code="ap-southeast-1",
+                full_index_string="testorg:TVASAHI",
+                credential_id=1,
+            )
+        )
+        db.add(
+            IndexTarget(
+                id=3,
+                name="us-index",
+                region_code="us-east-1",
+                full_index_string="testorg:UMServices",
+                credential_id=1,
+            )
+        )
+        db.commit()
+
+    resp = _create(client, monkeypatch, index_target_ids=[1, 2], index_target_id=1)
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["index_target_ids"] == [1, 2]
+
+    bad = _create(
+        client, monkeypatch, index_target_ids=[1, 3], index_target_id=1, region_code="us-east-1"
+    )
+    assert bad.status_code == 422
+    assert "same region" in bad.json()["detail"]
 
 
 def test_create_requires_non_empty_label(client, monkeypatch):

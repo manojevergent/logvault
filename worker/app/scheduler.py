@@ -147,6 +147,7 @@ def scan_schedules() -> list[int]:
                         status="queued",
                         region_code=s["region_code"],
                         index_target_id=s["index_target_id"],
+                        index_target_ids=(s.get("index_target_ids") or [s["index_target_id"]]),
                         credential_id=s["credential_id"],
                         start_epoch=start,
                         end_epoch=end,

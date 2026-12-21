@@ -184,6 +184,8 @@ export type FilterTemplate = {
   credential_id: number | null;
   region_code: string | null;
   index_target_id: number | null;
+  /** Full same-region selection when more than one index was chosen. */
+  index_target_ids?: number[] | null;
   /** Optional default S3 destination for jobs created from this search. */
   s3_profile_id: number | null;
   s3_profile_label?: string | null;
@@ -206,6 +208,7 @@ export type FilterTemplateInput = {
   credential_id?: number | null;
   region_code?: string | null;
   index_target_id?: number | null;
+  index_target_ids?: number[];
   s3_profile_id?: number | null;
 };
 
@@ -277,6 +280,7 @@ export type Job = {
   gap_reason?: string | null;
   region_code: string;
   index_target_id: number;
+  index_target_ids?: number[] | null;
   credential_id: number;
   start_epoch: number;
   end_epoch: number;
@@ -345,7 +349,8 @@ export type Job = {
 
 export type JobCreateInput = {
   credential_id: number;
-  index_target_id: number;
+  index_target_id?: number;
+  index_target_ids?: number[];
   region_code: string;
   start_epoch: number;
   end_epoch: number;
@@ -430,6 +435,7 @@ export type BatchItemInput = {
   /** Per-entry override; blank falls back to the search's remembered source. */
   credential_id?: number | null;
   index_target_id?: number | null;
+  index_target_ids?: number[];
   region_code?: string | null;
 };
 
@@ -479,6 +485,7 @@ export type JobExport = {
   customer: string;
   region_code: string;
   index: IndexRef;
+  indexes?: IndexRef[];
   credential: CredentialRef;
   start_epoch: number;
   end_epoch: number;
@@ -505,6 +512,7 @@ export type ScheduleExport = {
   calendar_day: boolean;
   region_code: string;
   index: IndexRef;
+  indexes?: IndexRef[];
   credential: CredentialRef;
   chunk_hours: number;
   id_batch_size: number;
@@ -768,6 +776,7 @@ export type Schedule = {
   calendar_day: boolean;
   region_code: string;
   index_target_id: number;
+  index_target_ids?: number[] | null;
   credential_id: number;
   chunk_hours: number;
   id_batch_size: number;
@@ -799,7 +808,8 @@ export type ScheduleInput = {
   lookback_seconds: number;
   calendar_day?: boolean;
   credential_id: number;
-  index_target_id: number;
+  index_target_id?: number;
+  index_target_ids?: number[];
   region_code: string;
   output_format: "csv" | "jsonl" | "bigquery";
   phrases: string[];

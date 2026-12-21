@@ -27,7 +27,9 @@ from .pipeline import build_filter_pipeline
 @dataclass
 class ExtractionSpec:
     region: str
-    index: str  # full index string, e.g. "physical_index:UMServices"
+    # One or more full index strings, e.g. ["physical_index:UMServices"].
+    # An empty string is the org's Default index (client omits `index`).
+    indexes: list[str]
     start_epoch: int
     end_epoch: int
     phrases: list[str] = field(default_factory=list)
@@ -55,10 +57,11 @@ def plan_extraction(spec: ExtractionSpec) -> ExtractionPlan:
     chunks = count_chunks(spec.start_epoch, spec.end_epoch, spec.chunk_hours)
     batches = batch_ids(spec.ids, spec.id_batch_size)
     n_batches = len(batches) if batches else 1  # phrases-only => a single pass
+    n_indexes = max(1, len(spec.indexes))
     return ExtractionPlan(
         total_chunks=chunks,
         total_id_batches=len(batches),
-        total_requests=chunks * n_batches,
+        total_requests=chunks * n_batches * n_indexes,
     )
 
 
@@ -104,33 +107,34 @@ def iter_extraction(
         chunk_end = min(cursor + int(chunk_hours * 3600), spec.end_epoch)
 
         rows_in_chunk = 0
-        for batch in batch_plan:
-            pipeline = build_filter_pipeline(
-                spec.phrases,
-                batch,
-                exact_phrases=spec.exact_phrases,
-                exclude_phrases=spec.exclude_phrases,
-                exclude_exact_phrases=spec.exclude_exact_phrases,
-            )
-            try:
-                for row in client.iter_rows(
-                    index=spec.index,
-                    region=spec.region,
-                    start=chunk_start,
-                    end=chunk_end,
-                    pipeline=pipeline,
-                    limit=spec.limit,
-                ):
-                    rows_in_chunk += 1
-                    yield row
-            except TransientBadRequestError:
-                if not skip_bad_batches:
-                    raise
-                # §2.10 — a 400 that won't clear: skip this batch, keep going.
-                # Counted, because skipping drops roughly `id_batch_size` accounts
-                # from the output and the caller has to be able to say so.
-                cp.skipped_batches += 1
-                continue
+        for index in spec.indexes or [""]:
+            for batch in batch_plan:
+                pipeline = build_filter_pipeline(
+                    spec.phrases,
+                    batch,
+                    exact_phrases=spec.exact_phrases,
+                    exclude_phrases=spec.exclude_phrases,
+                    exclude_exact_phrases=spec.exclude_exact_phrases,
+                )
+                try:
+                    for row in client.iter_rows(
+                        index=index,
+                        region=spec.region,
+                        start=chunk_start,
+                        end=chunk_end,
+                        pipeline=pipeline,
+                        limit=spec.limit,
+                    ):
+                        rows_in_chunk += 1
+                        yield row
+                except TransientBadRequestError:
+                    if not skip_bad_batches:
+                        raise
+                    # §2.10 — a 400 that won't clear: skip this batch, keep going.
+                    # Counted, because skipping drops roughly `id_batch_size` accounts
+                    # from the output and the caller has to be able to say so.
+                    cp.skipped_batches += 1
+                    continue
 
         cp.advance(
             chunk_index=chunk_index,

@@ -98,6 +98,9 @@ export default function JobDetailPage() {
       return createJob({
         credential_id: job.credential_id,
         index_target_id: job.index_target_id,
+        index_target_ids: job.index_target_ids?.length
+          ? job.index_target_ids
+          : [job.index_target_id],
         region_code: job.region_code,
         start_epoch: job.start_epoch,
         end_epoch: job.end_epoch,

@@ -13,6 +13,7 @@ from app.aggregation import validate_aggregation
 from app.database import get_db
 from app.deps import get_current_user
 from app.format_registry import register_aggregation_pattern
+from app.index_selection import ordered_index_ids, resolve_index_targets, selection_ids
 from app.models import IndexTarget, Job, Last9Credential, S3Profile, Schedule, User
 from app.portability import credential_ref, index_ref, resolve_credential, resolve_index
 from app.schemas import (
@@ -115,6 +116,14 @@ def create_schedule(
     if body.customer:
         filter_spec["customer"] = body.customer
     s3_profile = s3.profile_or_422(db, body.s3_profile_id)
+    targets = resolve_index_targets(db, body.index_target_ids, body.index_target_id)
+    index_ids = selection_ids(targets)
+    target_region = targets[0].region_code
+    if body.region_code and body.region_code != target_region:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            f"region_code {body.region_code!r} does not match selected index region {target_region!r}",
+        )
 
     sched = Schedule(
         name=body.name,
@@ -122,8 +131,9 @@ def create_schedule(
         interval_seconds=body.interval_seconds,
         lookback_seconds=body.lookback_seconds,
         calendar_day=body.calendar_day,
-        region_code=body.region_code,
-        index_target_id=body.index_target_id,
+        region_code=target_region,
+        index_target_id=index_ids[0],
+        index_target_ids=index_ids,
         credential_id=body.credential_id,
         chunk_hours=body.chunk_hours,
         id_batch_size=body.id_batch_size,
@@ -182,6 +192,8 @@ def _with_last_job(schedules: list[Schedule], db: Session) -> list[ScheduleOut]:
     outs = []
     for s in schedules:
         out = ScheduleOut.model_validate(s)
+        if not out.index_target_ids:
+            out.index_target_ids = [s.index_target_id]
         out.s3_profile_label = labels.get(s.s3_profile_id)
         out.last_run_job_id = last_jobs.get(f"schedule:{s.id}")
         outs.append(out)
@@ -199,7 +211,7 @@ def import_schedule(body: ScheduleExport, db: Session = Depends(get_db)) -> Sche
     """Create a schedule from an export — reuses create_schedule so the same
     validation (aggregation regex, etc.) applies as a schedule made in the UI."""
     cred = resolve_credential(db, body.credential)
-    idx = resolve_index(db, body.index)
+    idx_rows = [resolve_index(db, ref) for ref in (body.indexes if body.indexes else [body.index])]
     s3_profile = None
     if body.s3_profile:
         s3_profile = s3.profile_by_name(db, body.s3_profile.name)
@@ -219,7 +231,8 @@ def import_schedule(body: ScheduleExport, db: Session = Depends(get_db)) -> Sche
         lookback_seconds=body.lookback_seconds,
         calendar_day=body.calendar_day,
         credential_id=cred.id,
-        index_target_id=idx.id,
+        index_target_id=idx_rows[0].id,
+        index_target_ids=[row.id for row in idx_rows],
         region_code=body.region_code,
         chunk_hours=body.chunk_hours,
         id_batch_size=body.id_batch_size,
@@ -250,11 +263,13 @@ def export_schedule(sid: int, db: Session = Depends(get_db)) -> ScheduleExport:
     different environment where those ids won't match."""
     s = _get_or_404(db, sid)
     cred = db.get(Last9Credential, s.credential_id)
-    idx = db.get(IndexTarget, s.index_target_id)
-    if cred is None or idx is None:
+    ids = ordered_index_ids(s.index_target_ids, s.index_target_id)
+    idx_rows = [db.get(IndexTarget, i) for i in ids]
+    if cred is None or not ids or any(row is None for row in idx_rows):
         raise HTTPException(
             status.HTTP_409_CONFLICT, "this schedule's credential or index no longer exists"
         )
+    idx = idx_rows[0]
     fs = s.filter_spec or {}
     s3_profile = db.get(S3Profile, s.s3_profile_id) if s.s3_profile_id else None
     return ScheduleExport(
@@ -265,6 +280,7 @@ def export_schedule(sid: int, db: Session = Depends(get_db)) -> ScheduleExport:
         calendar_day=s.calendar_day,
         region_code=s.region_code,
         index=index_ref(idx),
+        indexes=[index_ref(row) for row in idx_rows],
         credential=credential_ref(cred),
         chunk_hours=s.chunk_hours,
         id_batch_size=s.id_batch_size,
@@ -297,6 +313,12 @@ def update_schedule(sid: int, body: ScheduleUpdate, db: Session = Depends(get_db
         s.lookback_seconds = body.lookback_seconds
     if body.calendar_day is not None:
         s.calendar_day = body.calendar_day
+    if body.index_target_ids is not None or body.index_target_id is not None:
+        targets = resolve_index_targets(db, body.index_target_ids, body.index_target_id)
+        index_ids = selection_ids(targets)
+        s.index_target_id = index_ids[0]
+        s.index_target_ids = index_ids
+        s.region_code = targets[0].region_code
     if body.alert_recipients is not None:
         s.alert_recipients = body.alert_recipients
     if body.alert_on_row_drop is not None:

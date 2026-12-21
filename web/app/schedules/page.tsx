@@ -17,6 +17,7 @@ import { useRouter } from "next/navigation";
 import * as React from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ImportJsonButton } from "@/components/import-json-button";
+import { IndexMultiPicker } from "@/components/index-multi-picker";
 import { TemplatePicker } from "@/components/template-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -520,7 +521,7 @@ function AddScheduleForm({ onDone }: { onDone: () => void }) {
     name: "",
     credential_id: "" as number | "",
     region_code: "",
-    index_target_id: "" as number | "",
+    index_target_ids: [] as number[],
     interval_seconds: 86400,
     lookback_seconds: 86400,
     custom_lookback_hours: "",
@@ -560,9 +561,16 @@ function AddScheduleForm({ onDone }: { onDone: () => void }) {
   const selectedTemplate = templates?.find((t) => t.id === templateId);
   const templateAggregation = selectedTemplate?.aggregation ?? null;
 
-  // Unfiltered: the source picker is the one control and the region follows it.
+  // Unfiltered: the source picker lists every profile grouped by region.
   const { data: indexes } = useQuery({ queryKey: ["indexes", ""], queryFn: () => listIndexes() });
-  const selectedIndex = indexes?.find((i) => i.id === f.index_target_id);
+  const selectedIndexes = (indexes ?? []).filter((i) => f.index_target_ids.includes(i.id));
+  const selectedIndex = selectedIndexes[0];
+  const credentialConflict = selectedIndexes.some(
+    (i) =>
+      i.credential_id != null &&
+      selectedIndex?.credential_id != null &&
+      i.credential_id !== selectedIndex.credential_id
+  );
 
   const create = useMutation({
     mutationFn: () => {
@@ -575,7 +583,8 @@ function AddScheduleForm({ onDone }: { onDone: () => void }) {
       return createSchedule({
         name: f.name,
         credential_id: Number(f.credential_id),
-        index_target_id: Number(f.index_target_id),
+        index_target_id: f.index_target_ids[0],
+        index_target_ids: f.index_target_ids,
         region_code: f.region_code,
         interval_seconds: f.interval_seconds,
         lookback_seconds: lookback,
@@ -628,7 +637,8 @@ function AddScheduleForm({ onDone }: { onDone: () => void }) {
   const valid =
     f.name &&
     f.credential_id !== "" &&
-    f.index_target_id !== "" &&
+    f.index_target_ids.length > 0 &&
+    !credentialConflict &&
     (!f.alert_on_row_drop ||
       (f.row_drop_threshold_pct >= 1 && f.row_drop_threshold_pct <= 100)) &&
     (!f.alert_on_unmatched || f.unmatched_threshold >= 1);
@@ -666,33 +676,31 @@ function AddScheduleForm({ onDone }: { onDone: () => void }) {
             placeholder="Daily UMServices"
           />
         </Field>
-        {/* One source profile carries region + index + credential. */}
-        <Field label="Source" className="sm:col-span-2">
-          <select
-            className={fieldClass}
-            value={f.index_target_id}
-            onChange={(e) => {
-              const id = e.target.value ? Number(e.target.value) : "";
-              const picked = indexes?.find((i) => i.id === id);
+        {/* One or more source profiles in the same region. */}
+        <div className="sm:col-span-2">
+          <IndexMultiPicker
+            indexes={indexes ?? []}
+            region={f.region_code}
+            onRegionChange={(next) => setF({ ...f, region_code: next, index_target_ids: [] })}
+            value={f.index_target_ids}
+            onChange={(ids) => {
+              const first = (indexes ?? []).find((i) => ids.includes(i.id));
               setF({
                 ...f,
-                index_target_id: id,
-                region_code: picked?.region_code ?? "",
-                credential_id: picked?.credential_id ?? f.credential_id,
+                index_target_ids: ids,
+                credential_id: first?.credential_id ?? f.credential_id,
               });
             }}
-          >
-            <option value="">Select a source…</option>
-            {indexes?.map((i) => (
-              <option key={i.id} value={i.id}>
-                {i.name} · {i.region_code}
-                {i.credential_label ? ` · ${i.credential_label}` : ""}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {/* Only asked for when the chosen source doesn't name one. */}
-        {!selectedIndex?.credential_id && (
+          />
+          {credentialConflict && (
+            <p className="mt-2 text-xs text-danger">
+              Selected indexes use different credentials. Pick indexes from the same Last9
+              connection.
+            </p>
+          )}
+        </div>
+        {/* Only asked for when the chosen source doesn't name a credential. */}
+        {(!selectedIndex || selectedIndexes.some((i) => !i.credential_id)) && (
           <Field label="Credential" className="sm:col-span-2">
             <select
               className={fieldClass}

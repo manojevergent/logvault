@@ -179,8 +179,9 @@ def run_extraction(job_id: int, *, reclaim: bool = False) -> None:
         if job is None:
             return
         cred = db.load(conn, db.last9_credentials, job["credential_id"])
-        idx = db.load(conn, db.index_targets, job["index_target_id"])
-        if cred is None or idx is None:
+        index_ids = job.get("index_target_ids") or [job["index_target_id"]]
+        idx_rows = [db.load(conn, db.index_targets, i) for i in index_ids]
+        if cred is None or not idx_rows or any(row is None for row in idx_rows):
             error_msg = "missing credential/index"
             db.update_job(conn, job_id, status="failed", error_message=error_msg)
             _send_alert_if_scheduled(conn, job, error_msg)
@@ -217,7 +218,14 @@ def run_extraction(job_id: int, *, reclaim: bool = False) -> None:
         )
         job = dict(job)
         cred = dict(cred)
-        idx = dict(idx)
+        # Dedupe by the actual Last9 index string: two targets can point at the
+        # same physical index (e.g. two default-index profiles); querying both
+        # would duplicate every row.
+        index_strings: list[str] = []
+        for row in idx_rows:
+            value = dict(row).get("full_index_string") or ""
+            if value not in index_strings:
+                index_strings.append(value)
 
     # Timer-driven renewal, independent of row delivery. Inline renewal in the
     # scan loop cannot help while a single extraction call blocks for longer
@@ -229,7 +237,7 @@ def run_extraction(job_id: int, *, reclaim: bool = False) -> None:
     excel_escape = settings.excel_escape
     spec = ExtractionSpec(
         region=job["region_code"],
-        index=idx["full_index_string"],
+        indexes=index_strings,
         start_epoch=job["start_epoch"],
         end_epoch=job["end_epoch"],
         phrases=(job["filter_spec"] or {}).get("phrases", [])

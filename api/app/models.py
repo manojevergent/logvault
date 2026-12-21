@@ -52,7 +52,10 @@ class Job(Base):
     # Null for ordinary single extractions. Indexed for the group detail query.
     group_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     region_code: Mapped[str] = mapped_column(String(40))
+    # The primary/first selected index target. Kept for older rows and readers;
+    # multi-index jobs carry the full ordered selection in index_target_ids.
     index_target_id: Mapped[int] = mapped_column(Integer)
+    index_target_ids: Mapped[list | None] = mapped_column(JSON, nullable=True)
     credential_id: Mapped[int] = mapped_column(Integer)
     start_epoch: Mapped[int] = mapped_column(BigInteger)
     end_epoch: Mapped[int] = mapped_column(BigInteger)
@@ -214,6 +217,7 @@ class Schedule(Base):
     calendar_day: Mapped[bool] = mapped_column(Boolean, default=False)
     region_code: Mapped[str] = mapped_column(String(40))
     index_target_id: Mapped[int] = mapped_column(Integer)
+    index_target_ids: Mapped[list | None] = mapped_column(JSON, nullable=True)
     credential_id: Mapped[int] = mapped_column(Integer)
     chunk_hours: Mapped[int] = mapped_column(Integer, default=1)
     id_batch_size: Mapped[int] = mapped_column(Integer, default=100)
@@ -343,6 +347,9 @@ class FilterTemplate(Base):
     credential_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     region_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
     index_target_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Full multi-index selection (same region). Null/absent means the legacy
+    # single index_target_id.
+    index_target_ids: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # Optional default delivery bucket. A job still snapshots the profile, so
     # changing this later only affects future runs / batch jobs.
     s3_profile_id: Mapped[int | None] = mapped_column(Integer, nullable=True)

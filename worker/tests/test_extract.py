@@ -22,7 +22,7 @@ class FakeClient:
         self.fail_pattern = fail_pattern
 
     def iter_rows(self, *, index, region, start, end, pipeline, limit):
-        self.calls.append({"start": start, "end": end, "pipeline": pipeline})
+        self.calls.append({"index": index, "start": start, "end": end, "pipeline": pipeline})
         blob = json.dumps(pipeline)
         if self.fail_pattern and self.fail_pattern in blob:
             raise TransientBadRequestError("simulated persistent 400")
@@ -33,7 +33,7 @@ class FakeClient:
 def base_spec(**kw) -> ExtractionSpec:
     defaults = {
         "region": "ap-southeast-1",
-        "index": "physical_index:UMServices",
+        "indexes": ["physical_index:UMServices"],
         "start_epoch": 0,
         "end_epoch": 3 * HOUR,
         "phrases": ["GetEntitlements"],
@@ -57,6 +57,24 @@ def test_plan_phrases_only_is_one_pass_per_chunk():
     plan = plan_extraction(base_spec(ids=[]))
     assert plan.total_id_batches == 0
     assert plan.total_requests == 3  # one pass per chunk
+
+
+def test_plan_counts_each_selected_index():
+    plan = plan_extraction(base_spec(ids=[], indexes=["physical_index:A", "physical_index:B"]))
+    assert plan.total_requests == 6  # 3 chunks × 2 indexes
+
+
+def test_multi_index_queries_each_index_per_chunk():
+    client = FakeClient(rows_per_call=1)
+    spec = base_spec(ids=[], indexes=["physical_index:A", ""], end_epoch=2 * HOUR)
+    rows = list(iter_extraction(client, spec))
+    assert len(rows) == 4
+    assert [call["index"] for call in client.calls] == [
+        "physical_index:A",
+        "",
+        "physical_index:A",
+        "",
+    ]
 
 
 def test_phrases_only_makes_single_pass_per_chunk_without_regex():

@@ -125,6 +125,7 @@ class FilterTemplateCreate(BaseModel):
     credential_id: int | None = None
     region_code: str | None = None
     index_target_id: int | None = None
+    index_target_ids: list[int] = []
     # Optional default destination for jobs created from this search.
     s3_profile_id: int | None = None
 
@@ -145,6 +146,7 @@ class FilterTemplateOut(BaseModel):
     credential_id: int | None = None
     region_code: str | None = None
     index_target_id: int | None = None
+    index_target_ids: list[int] | None = None
     s3_profile_id: int | None = None
     s3_profile_label: str | None = None
     created_by: str | None
@@ -375,7 +377,8 @@ class JobLearnResult(BaseModel):
 
 class JobCreate(BaseModel):
     credential_id: int
-    index_target_id: int
+    index_target_id: int | None = None
+    index_target_ids: list[int] = []
     region_code: str
     start_epoch: int
     end_epoch: int
@@ -408,6 +411,7 @@ class JobOut(BaseModel):
     status: JobStatus
     region_code: str
     index_target_id: int
+    index_target_ids: list[int] | None = None
     credential_id: int
     start_epoch: int
     end_epoch: int
@@ -464,6 +468,9 @@ class JobExport(BaseModel):
     customer: str = ""
     region_code: str
     index: IndexRef
+    # Additional indexes for a multi-index export. `index` stays the first one
+    # so older importers/files that only know the singular field still work.
+    indexes: list[IndexRef] = []
     credential: CredentialRef
     start_epoch: int
     end_epoch: int
@@ -498,6 +505,7 @@ class BatchItem(BaseModel):
     template_id: int
     credential_id: int | None = None
     index_target_id: int | None = None
+    index_target_ids: list[int] = []
     region_code: str | None = None
 
 
@@ -647,7 +655,8 @@ class ScheduleCreate(BaseModel):
     lookback_seconds: int
     calendar_day: bool = False
     credential_id: int
-    index_target_id: int
+    index_target_id: int | None = None
+    index_target_ids: list[int] = []
     region_code: str
     chunk_hours: int = 1
     id_batch_size: int = 100
@@ -675,6 +684,8 @@ class ScheduleUpdate(BaseModel):
     interval_seconds: int | None = None
     lookback_seconds: int | None = None
     calendar_day: bool | None = None
+    index_target_id: int | None = None
+    index_target_ids: list[int] | None = None
     phrases: list[str] | None = None
     ids: list[str] | None = None
     exclude_phrases: list[str] | None = None
@@ -700,6 +711,7 @@ class ScheduleOut(BaseModel):
     calendar_day: bool
     region_code: str
     index_target_id: int
+    index_target_ids: list[int] | None = None
     credential_id: int
     chunk_hours: int
     id_batch_size: int
@@ -729,6 +741,7 @@ class ScheduleExport(BaseModel):
     calendar_day: bool = False
     region_code: str
     index: IndexRef
+    indexes: list[IndexRef] = []
     credential: CredentialRef
     chunk_hours: int = 1
     id_batch_size: int = 100

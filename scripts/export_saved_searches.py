@@ -98,7 +98,11 @@ def main() -> None:
 
     for tpl in templates:
         label, org = cred_label(tpl.get("credential_id"))
-        idx = index_by_id.get(tpl.get("index_target_id"))
+        idx_ids = tpl.get("index_target_ids") or (
+            [tpl.get("index_target_id")] if tpl.get("index_target_id") is not None else []
+        )
+        idx_rows = [index_by_id[i] for i in idx_ids if i in index_by_id]
+        idx = idx_rows[0] if idx_rows else index_by_id.get(tpl.get("index_target_id"))
         profile = profile_by_id.get(tpl.get("s3_profile_id"))
         bundle["saved_searches"].append(
             {
@@ -116,6 +120,10 @@ def main() -> None:
                 "credential_org_slug": org,
                 "index_name": (idx or {}).get("name"),
                 "index_region": (idx or {}).get("region_code"),
+                "indexes": [
+                    {"name": row.get("name"), "region_code": row.get("region_code")}
+                    for row in idx_rows
+                ],
                 "s3_profile_name": (profile or {}).get("name"),
             }
         )

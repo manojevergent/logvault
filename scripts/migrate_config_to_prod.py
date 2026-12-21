@@ -247,6 +247,12 @@ def main() -> None:
                 s3_id = remote_s3_profile["id"]
             else:
                 warnings.append(f"{tpl.name}: S3 profile {s3_name!r} not on target (destination cleared)")
+        tpl_index_ids = tpl.index_target_ids or (
+            [tpl.index_target_id] if tpl.index_target_id else []
+        )
+        mapped_index_ids = [index_map[i] for i in tpl_index_ids if i in index_map]
+        if len(mapped_index_ids) != len(tpl_index_ids):
+            warnings.append(f"{tpl.name}: some remembered indexes have no target match")
         payload = {
             "name": tpl.name,
             "phrases": tpl.phrases or [],
@@ -259,7 +265,8 @@ def main() -> None:
             "customer": tpl.customer or "",
             "region_code": tpl.region_code,
             "credential_id": target_cred_id(tpl.credential_id),
-            "index_target_id": index_map.get(tpl.index_target_id) if tpl.index_target_id else None,
+            "index_target_id": mapped_index_ids[0] if mapped_index_ids else None,
+            "index_target_ids": mapped_index_ids,
             "s3_profile_id": s3_id,
         }
         existing = tpl_by_name.get(tpl.name)

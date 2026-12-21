@@ -14,6 +14,7 @@ from app.aggregation import validate_aggregation
 from app.database import get_db
 from app.deps import get_current_user
 from app.format_registry import register_aggregation_pattern
+from app.index_selection import resolve_index_targets, selection_ids
 from app.models import FilterTemplate, IndexTarget, Last9Credential, S3Profile, User
 from app.schemas import FilterTemplateCreate, FilterTemplateOut
 
@@ -22,6 +23,8 @@ router = APIRouter(prefix="/templates", tags=["templates"])
 
 def _to_out(tpl: FilterTemplate, profile_label: str | None = None) -> FilterTemplateOut:
     out = FilterTemplateOut.model_validate(tpl)
+    if not out.index_target_ids:
+        out.index_target_ids = [tpl.index_target_id] if tpl.index_target_id is not None else []
     out.s3_profile_label = profile_label
     return out
 
@@ -64,13 +67,20 @@ _HIDDEN_AGG_DEFAULTS = {
 }
 
 
-def _check_source(db: Session, credential_id: int | None, index_target_id: int | None) -> None:
+def _check_source(
+    db: Session,
+    credential_id: int | None,
+    index_target_ids: list[int] | None,
+    index_target_id: int | None,
+) -> list[int]:
     """A remembered source must point at rows that still exist — a batch run
     trusts it blindly, so dangling ids fail here instead of mid-batch."""
     if credential_id is not None and db.get(Last9Credential, credential_id) is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "unknown credential_id")
-    if index_target_id is not None and db.get(IndexTarget, index_target_id) is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "unknown index_target_id")
+    if index_target_ids or index_target_id is not None:
+        targets = resolve_index_targets(db, index_target_ids, index_target_id)
+        return selection_ids(targets)
+    return []
 
 
 CUSTOMER_MAX_LEN = 12
@@ -137,7 +147,7 @@ def create_template(
     user: User = Depends(get_current_user),
 ) -> FilterTemplateOut:
     agg_dict = _build_aggregation(body, prior=None)
-    _check_source(db, body.credential_id, body.index_target_id)
+    index_ids = _check_source(db, body.credential_id, body.index_target_ids, body.index_target_id)
     s3_profile = s3.profile_or_422(db, body.s3_profile_id)
     tpl = FilterTemplate(
         name=body.name,
@@ -151,7 +161,8 @@ def create_template(
         aggregation=agg_dict,
         credential_id=body.credential_id,
         region_code=body.region_code,
-        index_target_id=body.index_target_id,
+        index_target_id=index_ids[0] if index_ids else None,
+        index_target_ids=index_ids or None,
         s3_profile_id=s3_profile.id if s3_profile else None,
     )
     db.add(tpl)
@@ -189,7 +200,7 @@ def update_template(
     if tpl is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "template not found")
     agg_dict = _build_aggregation(body, prior=tpl.aggregation)
-    _check_source(db, body.credential_id, body.index_target_id)
+    index_ids = _check_source(db, body.credential_id, body.index_target_ids, body.index_target_id)
     s3_profile = s3.profile_or_422(db, body.s3_profile_id)
     tpl.name = body.name
     tpl.phrases = body.phrases
@@ -202,7 +213,8 @@ def update_template(
     tpl.aggregation = agg_dict
     tpl.credential_id = body.credential_id
     tpl.region_code = body.region_code
-    tpl.index_target_id = body.index_target_id
+    tpl.index_target_id = index_ids[0] if index_ids else None
+    tpl.index_target_ids = index_ids or None
     tpl.s3_profile_id = s3_profile.id if s3_profile else None
     try:
         db.flush()

@@ -25,6 +25,7 @@ from app import audit, s3, signing
 from app.aggregation import validate_aggregation
 from app.database import SessionLocal, get_db
 from app.deps import get_current_user
+from app.index_selection import ordered_index_ids, resolve_index_targets, selection_ids
 from app.format_registry import register_aggregation_pattern
 from app.models import (
     ExtractionGroup,
@@ -73,6 +74,8 @@ _PROGRESS_POLL_IDLE = 3.0
 
 def _to_out(job: Job, credential_label: str | None = None, check_files: bool = True) -> JobOut:
     out = JobOut.model_validate(job)
+    if not out.index_target_ids:
+        out.index_target_ids = [out.index_target_id]
     # check_files=False skips os.path.exists() calls — safe for list views where the
     # path being set is enough to know the file was written. Single-job fetches keep
     # check_files=True for accurate has_output / file-size metadata.
@@ -206,6 +209,7 @@ def _new_job_row(
     *,
     credential_id: int,
     index_target_id: int,
+    index_target_ids: list[int] | None = None,
     region_code: str,
     start_epoch: int,
     end_epoch: int,
@@ -245,6 +249,7 @@ def _new_job_row(
         status="queued",
         region_code=region_code,
         index_target_id=index_target_id,
+        index_target_ids=index_target_ids or [index_target_id],
         credential_id=credential_id,
         start_epoch=start_epoch,
         end_epoch=end_epoch,
@@ -286,14 +291,21 @@ def create_job(
     # with "missing credential/index".
     if db.get(Last9Credential, body.credential_id) is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "credential no longer exists")
-    if db.get(IndexTarget, body.index_target_id) is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "index no longer exists")
+    targets = resolve_index_targets(db, body.index_target_ids, body.index_target_id)
+    ids = selection_ids(targets)
+    target_region = targets[0].region_code
+    if body.region_code and body.region_code != target_region:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            f"region_code {body.region_code!r} does not match the selected index region {target_region!r}",
+        )
     s3_profile = s3.profile_or_422(db, body.s3_profile_id)
 
     job = _new_job_row(
         credential_id=body.credential_id,
-        index_target_id=body.index_target_id,
-        region_code=body.region_code,
+        index_target_id=ids[0],
+        index_target_ids=ids,
+        region_code=target_region,
         start_epoch=body.start_epoch,
         end_epoch=body.end_epoch,
         chunk_hours=body.chunk_hours,
@@ -339,16 +351,16 @@ MAX_BATCH_ITEMS = 200
 
 def _resolve_batch_plans(
     db: Session, items, *, created_by: str | None = None
-) -> list[tuple[FilterTemplate, dict | None, int, int, str, S3Profile | None]]:
+) -> list[tuple[FilterTemplate, dict | None, int, list[int], str, S3Profile | None]]:
     """Validate every selected search and pin its source before anything runs.
 
     Shared by the legacy /jobs/batch endpoint and the first-class group launch;
     resolving once is what keeps validation and job creation from disagreeing
-    about which index a search runs against. Registration here also catches a
+    about which indexes a search runs against. Registration here also catches a
     template whose pattern predates auto-registration or was created while the
     feature was off: launching the group makes the library current.
     """
-    plans: list[tuple[FilterTemplate, dict | None, int, int, str, S3Profile | None]] = []
+    plans: list[tuple[FilterTemplate, dict | None, int, list[int], str, S3Profile | None]] = []
     for item in items:
         tpl = db.get(FilterTemplate, item.template_id)
         if tpl is None:
@@ -359,11 +371,18 @@ def _resolve_batch_plans(
         # Explicit per-entry source wins; otherwise the search's remembered
         # source. Anything still missing names the search that needs one.
         credential_id = item.credential_id if item.credential_id is not None else tpl.credential_id
-        index_target_id = (
-            item.index_target_id if item.index_target_id is not None else tpl.index_target_id
+        raw_ids = (
+            item.index_target_ids
+            if getattr(item, "index_target_ids", None)
+            else (
+                [item.index_target_id]
+                if item.index_target_id is not None
+                else ordered_index_ids(tpl.index_target_ids, tpl.index_target_id)
+            )
         )
-        region_code = item.region_code if item.region_code is not None else tpl.region_code
-        if credential_id is None or index_target_id is None or region_code is None:
+        if credential_id is None or not raw_ids or (
+            item.region_code is None and tpl.region_code is None
+        ):
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
                 f"search {tpl.name!r} has no source: pick one per row or save a default on the search",
@@ -373,10 +392,15 @@ def _resolve_batch_plans(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
                 f"credential no longer exists (search {tpl.name!r})",
             )
-        if db.get(IndexTarget, index_target_id) is None:
+        targets = resolve_index_targets(db, raw_ids)
+        index_ids = selection_ids(targets)
+        region_code = targets[0].region_code
+        explicit_region = item.region_code if item.region_code is not None else tpl.region_code
+        if explicit_region and explicit_region != region_code:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
-                f"index no longer exists (search {tpl.name!r})",
+                f"region {explicit_region!r} does not match index region {region_code!r} "
+                f"(search {tpl.name!r})",
             )
         agg = dict(tpl.aggregation) if tpl.aggregation else None
         _validate_agg_dict(agg)
@@ -390,7 +414,7 @@ def _resolve_batch_plans(
             source_id=tpl.id,
             created_by=created_by,
         )
-        plans.append((tpl, agg, credential_id, index_target_id, region_code, s3_profile))
+        plans.append((tpl, agg, credential_id, index_ids, region_code, s3_profile))
     return plans
 
 
@@ -440,7 +464,8 @@ def create_batch(
     jobs = [
         _new_job_row(
             credential_id=credential_id,
-            index_target_id=index_target_id,
+            index_target_id=index_target_ids[0],
+            index_target_ids=index_target_ids,
             region_code=region_code,
             start_epoch=body.start_epoch,
             end_epoch=body.end_epoch,
@@ -462,7 +487,7 @@ def create_batch(
             created_by=user.email,
             group_id=group.id if group else None,
         )
-        for tpl, agg, credential_id, index_target_id, region_code, s3_profile in plans
+        for tpl, agg, credential_id, index_target_ids, region_code, s3_profile in plans
     ]
     db.add_all(jobs)
     db.flush()
@@ -520,11 +545,13 @@ def export_job(job_id: int, db: Session = Depends(get_db)) -> JobExport:
     environment where those ids won't match."""
     job = _get_or_404(db, job_id)
     cred = db.get(Last9Credential, job.credential_id)
-    idx = db.get(IndexTarget, job.index_target_id)
-    if cred is None or idx is None:
+    ids = ordered_index_ids(job.index_target_ids, job.index_target_id)
+    idx_rows = [db.get(IndexTarget, i) for i in ids]
+    if cred is None or not ids or any(row is None for row in idx_rows):
         raise HTTPException(
             status.HTTP_409_CONFLICT, "this job's credential or index no longer exists"
         )
+    idx = idx_rows[0]
     fs = job.filter_spec or {}
     s3_profile = db.get(S3Profile, job.s3_profile_id) if job.s3_profile_id else None
     return JobExport(
@@ -532,6 +559,7 @@ def export_job(job_id: int, db: Session = Depends(get_db)) -> JobExport:
         customer=fs.get("customer", ""),
         region_code=job.region_code,
         index=index_ref(idx),
+        indexes=[index_ref(row) for row in idx_rows],
         credential=credential_ref(cred),
         start_epoch=job.start_epoch,
         end_epoch=job.end_epoch,
@@ -558,7 +586,8 @@ def import_job(
     """Create a job from an export — reuses create_job so the same validation
     (aggregation regex, etc.) applies as a job made through the wizard."""
     cred = resolve_credential(db, body.credential)
-    idx = resolve_index(db, body.index)
+    idx_refs = body.indexes if body.indexes else [body.index]
+    idx_rows = [resolve_index(db, ref) for ref in idx_refs]
     s3_profile = None
     if body.s3_profile:
         s3_profile = s3.profile_by_name(db, body.s3_profile.name)
@@ -574,7 +603,8 @@ def import_job(
         )
     job_in = JobCreate(
         credential_id=cred.id,
-        index_target_id=idx.id,
+        index_target_id=idx_rows[0].id,
+        index_target_ids=[row.id for row in idx_rows],
         region_code=body.region_code,
         start_epoch=body.start_epoch,
         end_epoch=body.end_epoch,
@@ -639,6 +669,7 @@ def create_rollup(
         status="queued",
         region_code=sched.region_code,
         index_target_id=sched.index_target_id,
+        index_target_ids=ordered_index_ids(sched.index_target_ids, sched.index_target_id),
         credential_id=sched.credential_id,
         start_epoch=body.start_epoch,
         end_epoch=body.end_epoch,
@@ -680,6 +711,7 @@ _LIST_COLUMNS = (
     Job.status,
     Job.region_code,
     Job.index_target_id,
+    Job.index_target_ids,
     Job.credential_id,
     Job.start_epoch,
     Job.end_epoch,
@@ -730,6 +762,7 @@ def _row_to_out(row, credential_label: str | None) -> JobOut:
         status=row["status"],
         region_code=row["region_code"],
         index_target_id=row["index_target_id"],
+        index_target_ids=row["index_target_ids"] or [row["index_target_id"]],
         credential_id=row["credential_id"],
         start_epoch=row["start_epoch"],
         end_epoch=row["end_epoch"],
@@ -988,6 +1021,7 @@ def retry_job(
         status="queued",
         region_code=orig.region_code,
         index_target_id=orig.index_target_id,
+        index_target_ids=ordered_index_ids(orig.index_target_ids, orig.index_target_id),
         credential_id=credential_id,
         start_epoch=orig.start_epoch,
         end_epoch=orig.end_epoch,

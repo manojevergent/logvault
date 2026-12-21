@@ -121,7 +121,7 @@ def test_batch_rejects_unknown_credential(client, monkeypatch):
 def test_batch_rejects_empty_oversize_and_inverted_window(client, monkeypatch):
     t = _template(client, "GOOD")
     assert _batch(client, monkeypatch, []).status_code == 422
-    big = [_item(t["id"]) for _ in range(51)]
+    big = [_item(t["id"]) for _ in range(201)]
     assert _batch(client, monkeypatch, big).status_code == 422
     assert (
         _batch(client, monkeypatch, [_item(t["id"])], start_epoch=9, end_epoch=9).status_code == 422

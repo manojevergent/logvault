@@ -222,10 +222,23 @@ def main() -> None:
         cred_id = resolve_credential(tpl)
         if cred_id is None:
             warnings.append(f"{name}: credential not found, saved without a source")
-        index_key = (tpl.get("index_name"), tpl.get("index_region"))
-        index_id = index_by_key.get(index_key)
-        if index_id is None and index_key[0]:
-            warnings.append(f"{name}: index not found ({index_key[0]} / {index_key[1]})")
+        idx_refs = tpl.get("indexes") or []
+        if idx_refs:
+            index_ids = []
+            for ref in idx_refs:
+                key = (ref.get("name"), ref.get("region_code"))
+                iid = index_by_key.get(key)
+                if iid is None:
+                    warnings.append(f"{name}: index not found ({key[0]} / {key[1]})")
+                else:
+                    index_ids.append(iid)
+        else:
+            index_key = (tpl.get("index_name"), tpl.get("index_region"))
+            index_id = index_by_key.get(index_key)
+            if index_id is None and index_key[0]:
+                warnings.append(f"{name}: index not found ({index_key[0]} / {index_key[1]})")
+            index_ids = [index_id] if index_id is not None else []
+        index_id = index_ids[0] if index_ids else None
         s3_id = s3_by_name.get(tpl.get("s3_profile_name"))
 
         payload = {
@@ -241,6 +254,7 @@ def main() -> None:
             "region_code": tpl.get("region_code"),
             "credential_id": cred_id,
             "index_target_id": index_id,
+            "index_target_ids": index_ids,
             "s3_profile_id": s3_id,
         }
 

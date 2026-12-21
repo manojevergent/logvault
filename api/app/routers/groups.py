@@ -125,7 +125,11 @@ def _resolve_sources(db: Session, jobs: list[Job]) -> list[tuple[Job, int]]:
     Looked up in two queries rather than one or two per job: a ten-search group
     used to cost ~20 round trips before anything was queued.
     """
-    index_ids = {job.index_target_id for job in jobs if job.index_target_id}
+    index_ids: set[int] = set()
+    for job in jobs:
+        for iid in job.index_target_ids or [job.index_target_id]:
+            if iid:
+                index_ids.add(iid)
     indexes = {
         idx.id: idx
         for idx in db.execute(
@@ -143,12 +147,13 @@ def _resolve_sources(db: Session, jobs: list[Job]) -> list[tuple[Job, int]]:
     plans: list[tuple[Job, int]] = []
     for job in jobs:
         label = (job.filter_spec or {}).get("label") or f"job {job.id}"
-        idx = indexes.get(job.index_target_id)
-        if idx is None:
+        job_index_ids = job.index_target_ids or [job.index_target_id]
+        if any(indexes.get(iid) is None for iid in job_index_ids):
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
                 f"index for {label} no longer exists",
             )
+        idx = indexes[job_index_ids[0]]
         credential_id = job.credential_id
         if credential_id not in credentials:
             credential_id = idx.credential_id
@@ -279,7 +284,8 @@ def create_group(
     jobs = [
         _new_job_row(
             credential_id=credential_id,
-            index_target_id=index_target_id,
+            index_target_id=index_target_ids[0],
+            index_target_ids=index_target_ids,
             region_code=region_code,
             start_epoch=body.start_epoch,
             end_epoch=body.end_epoch,
@@ -301,7 +307,7 @@ def create_group(
             created_by=user.email,
             group_id=group.id,
         )
-        for tpl, agg, credential_id, index_target_id, region_code, s3_profile in plans
+        for tpl, agg, credential_id, index_target_ids, region_code, s3_profile in plans
     ]
     db.add_all(jobs)
     db.flush()
@@ -408,6 +414,7 @@ def retry_group(
             status="queued",
             region_code=job.region_code,
             index_target_id=job.index_target_id,
+            index_target_ids=job.index_target_ids or [job.index_target_id],
             credential_id=credential_id,
             start_epoch=job.start_epoch,
             end_epoch=job.end_epoch,
@@ -518,6 +525,7 @@ def rerun_group(
             status="queued",
             region_code=job.region_code,
             index_target_id=job.index_target_id,
+            index_target_ids=job.index_target_ids or [job.index_target_id],
             credential_id=credential_id,
             start_epoch=start_epoch,
             end_epoch=end_epoch,
