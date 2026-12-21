@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import zipfile
 
 import pytest
@@ -261,7 +262,10 @@ def test_unmatched_artifact_is_exposed_and_downloadable(client, monkeypatch, tmp
 
     txt = client.get(f"{body['unmatched_url']}&format=txt")
     assert txt.status_code == 200
-    assert txt.text.startswith("timestamp,message")
+    assert txt.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(txt.content)) as zf:
+        assert zf.namelist()[0].endswith("_unmatched.txt")
+        assert zf.read(zf.namelist()[0]).startswith(b"timestamp,message")
 
 
 def test_canceled_job_exposes_its_partial_output(client, monkeypatch, tmp_path):
@@ -323,7 +327,7 @@ def test_preview_job_download_is_not_misnamed_as_a_zip(client, monkeypatch, tmp_
     assert resp.headers["content-type"].startswith("text/csv")
 
 
-def test_txt_download_serves_plain_csv_as_comma_separated_text(client, monkeypatch, tmp_path):
+def test_txt_download_is_a_zip_containing_the_text_file(client, monkeypatch, tmp_path):
     jid = _create(client, monkeypatch).json()["id"]
     csv = tmp_path / "out.csv"
     csv.write_bytes(b"timestamp,message\n1,hello,world\n")
@@ -337,11 +341,14 @@ def test_txt_download_serves_plain_csv_as_comma_separated_text(client, monkeypat
     url = client.get(f"/jobs/{jid}").json()["download_url"]
     resp = client.get(f"{url}&format=txt")
     assert resp.status_code == 200
-    assert resp.headers["content-type"].startswith("text/plain")
+    assert resp.headers["content-type"] == "application/zip"
     assert (
-        'filename="TEST_SEARCH_1_1970-01-01_0000-0159.txt"' in resp.headers["content-disposition"]
+        'filename="TEST_SEARCH_1_1970-01-01_0000-0159.txt.zip"'
+        in resp.headers["content-disposition"]
     )
-    assert resp.text == "timestamp,message\n1,hello,world\n"
+    with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+        assert zf.namelist() == ["TEST_SEARCH_1_1970-01-01_0000-0159.txt"]
+        assert zf.read(zf.namelist()[0]) == b"timestamp,message\n1,hello,world\n"
 
 
 def test_txt_download_decompresses_a_zipped_csv(client, monkeypatch, tmp_path):
@@ -358,8 +365,10 @@ def test_txt_download_decompresses_a_zipped_csv(client, monkeypatch, tmp_path):
 
     resp = client.get(f"{client.get(f'/jobs/{jid}').json()['download_url']}&format=txt")
     assert resp.status_code == 200
-    assert resp.headers["content-type"].startswith("text/plain")
-    assert resp.text == "timestamp,message\n1,zipped\n"
+    assert resp.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+        assert zf.namelist() == ["TEST_SEARCH_1_1970-01-01_0000-0159.txt"]
+        assert zf.read(zf.namelist()[0]) == b"timestamp,message\n1,zipped\n"
 
 
 def test_txt_download_of_summary_keeps_the_artifact_name(client, monkeypatch, tmp_path):
@@ -376,10 +385,12 @@ def test_txt_download_of_summary_keeps_the_artifact_name(client, monkeypatch, tm
     url = client.get(f"/jobs/{jid}").json()["summary_url"]
     resp = client.get(f"{url}&format=txt")
     assert resp.status_code == 200
-    assert resp.headers["content-type"].startswith("text/plain")
+    assert resp.headers["content-type"] == "application/zip"
     assert "TEST_SEARCH_1_" in resp.headers["content-disposition"]
-    assert "_summary.txt" in resp.headers["content-disposition"]
-    assert resp.text == "api,unique_spid\nA,3\n"
+    assert "_summary.txt.zip" in resp.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+        assert zf.namelist()[0].endswith("_summary.txt")
+        assert zf.read(zf.namelist()[0]) == b"api,unique_spid\nA,3\n"
 
 
 def test_txt_download_rejects_jsonl_extracts(client, monkeypatch, tmp_path):

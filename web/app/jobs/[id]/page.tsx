@@ -513,10 +513,10 @@ export default function JobDetailPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      title="Download the same comma-separated rows as a plain .txt file"
+                      title="Download the same comma-separated rows as a zipped .txt file (.txt.zip)"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      Download TXT
+                      Download TXT (.zip)
                     </Button>
                   </a>
                 )}
@@ -1047,7 +1047,7 @@ function AggregationResultCard({ job }: { job: Job }) {
                 <Button
                   size="sm"
                   variant="outline"
-                  title="Download the same comma-separated counts as plain text"
+                  title="Download the same comma-separated counts as a zipped .txt file"
                 >
                   TXT
                 </Button>
@@ -1066,7 +1066,7 @@ function AggregationResultCard({ job }: { job: Job }) {
                   <Button
                     size="sm"
                     variant="outline"
-                    title="Download the same comma-separated summary as plain text"
+                    title="Download the same comma-separated summary as a zipped .txt file"
                   >
                     TXT
                   </Button>
@@ -1152,7 +1152,7 @@ function AggregationResultCard({ job }: { job: Job }) {
                           type="button"
                           size="sm"
                           variant="outline"
-                          title={`Download all ${agg.rows_unmatched.toLocaleString()} unmatched rows as plain text`}
+                          title={`Download all ${agg.rows_unmatched.toLocaleString()} unmatched rows as a zipped .txt file`}
                         >
                           All TXT
                         </Button>

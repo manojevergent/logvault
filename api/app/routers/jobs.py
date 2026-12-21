@@ -7,6 +7,7 @@ import contextlib
 import json
 import os
 import re
+import tempfile
 import zipfile
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
@@ -18,6 +19,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 
 from app import audit, s3, signing
 from app.aggregation import validate_aggregation
@@ -152,8 +154,8 @@ def download_filename(
     zip reader) report the download as a corrupt archive — the bytes never
     were one.
 
-    `text` names the same bytes as `.txt`; the TXT download is always a plain
-    file, never a zip, because the caller streams the archive's contents.
+    `text` names the inner `.txt` member of the zipped TXT download; the
+    download itself is returned as `<name>.txt.zip`.
 
     Falls back to the job id when the job wasn't created from a saved search.
     """
@@ -1033,8 +1035,6 @@ def _validate_text_archive(path: str) -> None:
 def _text_download_stream(path: str) -> Iterator[bytes]:
     """Yield the stored comma-separated bytes, decompressing on the fly.
 
-    The TXT download is deliberately not a `.txt.zip`: the caller asked for a
-    text file, so a zipped extract is opened and streamed member by member.
     Chunked reads keep a multi-GB extract out of memory.
     """
     if path.endswith(".zip"):
@@ -1049,6 +1049,36 @@ def _text_download_stream(path: str) -> Iterator[bytes]:
     with open(path, "rb") as fh:
         while chunk := fh.read(_TEXT_CHUNK_SIZE):
             yield chunk
+
+
+def _write_text_zip(source_path: str, member_name: str) -> str:
+    """Write a zipped copy of the text download to a sidecar temp file.
+
+    The stored extract is CSV (possibly itself zipped); the TXT download is a
+    ZIP containing the same bytes as ``member_name``. Writing the archive to a
+    temporary file keeps memory bounded for multi-GB extracts; the response
+    deletes it in a background task once the transfer finishes.
+    """
+    directory = os.path.dirname(source_path) or None
+    fd, tmp_name = tempfile.mkstemp(prefix=".logvault-txt-", suffix=".zip", dir=directory)
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(
+            tmp_name, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True
+        ) as zf:
+            with zf.open(member_name, "w") as dst:
+                for chunk in _text_download_stream(source_path):
+                    dst.write(chunk)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
+    return tmp_name
+
+
+def _remove_file(path: str) -> None:
+    with contextlib.suppress(OSError):
+        os.unlink(path)
 
 
 @public_router.get("/{job_id}/download", response_model=None)
@@ -1092,14 +1122,14 @@ def download(
     compressed = path.endswith(".zip")
     if file_format == "txt":
         _validate_text_archive(path)
-        filename = download_filename(job, kind, text=True)
-        return StreamingResponse(
-            _text_download_stream(path),
-            media_type="text/plain; charset=utf-8",
-            headers={
-                "Content-Disposition": f'attachment; filename="{filename}"',
-                "X-Content-Type-Options": "nosniff",
-            },
+        member_name = download_filename(job, kind, text=True)
+        tmp_name = _write_text_zip(path, member_name)
+        return FileResponse(
+            tmp_name,
+            media_type="application/zip",
+            filename=f"{member_name}.zip",
+            headers={"X-Content-Type-Options": "nosniff"},
+            background=BackgroundTask(_remove_file, tmp_name),
         )
     return FileResponse(
         path,
