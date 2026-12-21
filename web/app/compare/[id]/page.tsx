@@ -659,7 +659,7 @@ function RunResult({
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard
           label="Last9"
           value={fmt(run.last9.total)}
@@ -684,21 +684,24 @@ function RunResult({
           }
         />
         <Card>
-          <CardContent className="p-4">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          <CardContent className="px-3 py-1.5">
+            <p className="text-[10px] font-medium uppercase leading-3 tracking-wider text-muted-foreground">
               Difference
             </p>
-            <div className="mt-2 flex items-center gap-2">
+            <div className="mt-1 flex items-baseline gap-2">
+              <p className="text-base font-semibold leading-5 tabular-nums">
+                {pctDiff == null ? "—" : pct(pctDiff)}
+              </p>
               <Badge tone={tone}>{diffLabel}</Badge>
               {!isCount && run.newrelic.ok && (
-                <span className="text-[11px] text-muted-foreground">
-                  value mode {String(run.newrelic.metadata?.value_field ?? "")}
+                <span className="text-[10px] text-muted-foreground">
+                  {String(run.newrelic.metadata?.value_field ?? "")}
                 </span>
               )}
             </div>
-            <p className="mt-1.5 text-xs text-muted-foreground">
+            <p className="mt-0.5 text-[10px] leading-3 text-muted-foreground">
               {comparable
-                ? "Share of the New Relic total"
+                ? "Percentage of New Relic total"
                 : "One side failed — compare the errors below."}
             </p>
           </CardContent>
@@ -858,17 +861,17 @@ function MetricCard({
 }) {
   return (
     <Card>
-      <CardContent className="p-4">
-        <div className="flex items-center gap-2">
+      <CardContent className="px-3 py-1.5">
+        <div className="flex items-center gap-1.5">
           {color && (
-            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} aria-hidden />
+            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: color }} aria-hidden />
           )}
-          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          <p className="text-[10px] font-medium uppercase leading-3 tracking-wider text-muted-foreground">
             {label}
           </p>
         </div>
-        <p className="mt-2 text-2xl font-semibold tracking-tight">{value}</p>
-        <p className="mt-1 text-[11px] text-muted-foreground">{sub}</p>
+        <p className="mt-1 text-base font-semibold leading-5 tabular-nums tracking-tight">{value}</p>
+        <p className="mt-0.5 text-[10px] leading-3 text-muted-foreground">{sub}</p>
       </CardContent>
     </Card>
   );
