@@ -68,41 +68,42 @@ function JobRow({ job, source }: { job: Job; source: string }) {
   const meta = JOB_STATUS[job.status] ?? { label: job.status, tone: "neutral" as const };
   const label = job.filter_spec.label || `Job #${job.id}`;
   return (
-    <tr className="border-t border-border/60 align-top">
-      <td className="px-3 py-2">
-        <Link href={`/jobs/${job.id}`} className="font-medium text-primary hover:underline">
+    <tr className="border-t border-border/60 align-middle">
+      <td className="px-2.5 py-1">
+        <Link
+          href={`/jobs/${job.id}`}
+          className="text-xs font-medium text-primary hover:underline"
+        >
           {label}
         </Link>
-        <p className="font-mono text-[10px] text-muted-foreground">#{job.id}</p>
+        <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">#{job.id}</span>
       </td>
-      <td className="px-3 py-2 font-mono text-[11px] text-muted-foreground">{source}</td>
-      <td className="px-3 py-2">
+      <td className="px-2.5 py-1 font-mono text-[10px] text-muted-foreground">{source}</td>
+      <td className="px-2.5 py-1">
         <Badge tone={meta.tone}>{meta.label}</Badge>
       </td>
-      <td className="px-3 py-2 text-right font-mono text-xs">{num(job.rows_written)}</td>
-      <td className="max-w-[18rem] px-3 py-2 text-xs text-danger">
+      <td className="px-2.5 py-1 text-right font-mono text-[11px]">{num(job.rows_written)}</td>
+      <td className="max-w-[16rem] px-2.5 py-1 text-[11px] text-danger">
         {job.error_message ? (
-          <span className="line-clamp-2" title={job.error_message}>
+          <span className="line-clamp-1" title={job.error_message}>
             {job.error_message}
           </span>
         ) : (
           <span className="text-muted-foreground">—</span>
         )}
       </td>
-      <td className="px-3 py-2">
-        <div className="flex items-center justify-end gap-2">
-          {job.download_url ? (
-            <a
-              href={`${API_BASE}${job.download_url}`}
-              className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-            >
-              <Download className="h-3.5 w-3.5" />
-              {job.output_format === "jsonl" ? "JSONL" : "CSV"}
-            </a>
-          ) : (
-            <span className="text-xs text-muted-foreground">—</span>
-          )}
-        </div>
+      <td className="px-2.5 py-1 text-right">
+        {job.download_url ? (
+          <a
+            href={`${API_BASE}${job.download_url}`}
+            className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
+          >
+            <Download className="h-3 w-3" />
+            {job.output_format === "jsonl" ? "JSONL" : "CSV"}
+          </a>
+        ) : (
+          <span className="text-[11px] text-muted-foreground">—</span>
+        )}
       </td>
     </tr>
   );
@@ -184,8 +185,11 @@ export default function GroupDetailPage() {
   const pct = data.total_jobs ? Math.round((done / data.total_jobs) * 100) : 0;
   const failures = data.failed + data.canceled;
   const sourceFor = (job: Job) => {
-    const index = indexes.data?.find((item) => item.id === job.index_target_id);
-    return index ? `${index.name} · ${index.region_code}` : job.region_code;
+    const ids = job.index_target_ids?.length ? job.index_target_ids : [job.index_target_id];
+    const names = ids
+      .map((id) => indexes.data?.find((item) => item.id === id)?.name)
+      .filter(Boolean) as string[];
+    return names.length ? `${names.join(", ")} · ${job.region_code}` : job.region_code;
   };
 
   const byCustomer = new Map<string, Job[]>();
@@ -198,31 +202,31 @@ export default function GroupDetailPage() {
   const customers = [...byCustomer.entries()].sort((a, b) => a[0].localeCompare(b[0]));
 
   return (
-    <div className="mx-auto max-w-7xl animate-fade-in px-4 py-5">
+    <div className="mx-auto max-w-7xl animate-fade-in px-4 py-3">
       <Link
         href="/groups"
-        className="mb-2 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+        className="mb-1 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
       >
-        <ArrowLeft className="h-3.5 w-3.5" />
+        <ArrowLeft className="h-3 w-3" />
         Groups
       </Link>
 
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+      <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-tight">{data.name}</h1>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h1 className="text-base font-semibold tracking-tight">{data.name}</h1>
             <Badge tone={meta.tone}>{meta.label}</Badge>
             {data.is_preview && <Badge tone="neutral">preview</Badge>}
             {data.parent_group_id != null && (
               <Link
                 href={`/groups/${data.parent_group_id}`}
-                className="text-xs text-primary hover:underline"
+                className="text-[11px] text-primary hover:underline"
               >
                 retry of #{data.parent_group_id}
               </Link>
             )}
           </div>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
             {data.total_jobs} search{data.total_jobs === 1 ? "" : "es"} ·{" "}
             <button
               type="button"
@@ -235,7 +239,7 @@ export default function GroupDetailPage() {
             {data.created_by ? ` · ${data.created_by}` : ""} · {fmtWhen(data.created_at, tz)}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Button
             variant="outline"
             size="sm"
@@ -278,12 +282,12 @@ export default function GroupDetailPage() {
       </div>
 
       {retry.isError && (
-        <p className="mb-3 text-xs text-danger">{(retry.error as Error).message}</p>
+        <p className="mb-2 text-xs text-danger">{(retry.error as Error).message}</p>
       )}
 
-      <Card className="mb-3">
-        <CardContent className="space-y-3 p-4">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+      <Card className="mb-2">
+        <CardContent className="space-y-1.5 px-3 py-2">
+          <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
             {[
               ["Searches", num(data.total_jobs)],
               ["Completed", num(data.completed)],
@@ -292,16 +296,16 @@ export default function GroupDetailPage() {
               ["Queued", num(data.queued)],
               ["Rows", num(data.rows_written)],
             ].map(([label, value]) => (
-              <div key={label}>
-                <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+              <div key={label} className="flex items-baseline gap-1.5">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
                   {label}
                 </p>
-                <p className="mt-0.5 text-xl font-semibold tabular-nums">{value}</p>
+                <p className="text-sm font-semibold tabular-nums">{value}</p>
               </div>
             ))}
           </div>
           <div className="flex items-center gap-2">
-            <div className="h-2.5 w-full overflow-hidden bg-muted">
+            <div className="h-1.5 w-full overflow-hidden bg-muted">
               <div
                 className={`h-full transition-all duration-300 ${
                   data.status === "failed"
@@ -313,12 +317,12 @@ export default function GroupDetailPage() {
                 style={{ width: `${pct}%` }}
               />
             </div>
-            <span className="w-10 shrink-0 text-right font-mono text-xs text-muted-foreground">
+            <span className="w-9 shrink-0 text-right font-mono text-[10px] text-muted-foreground">
               {pct}%
             </span>
           </div>
           {data.is_preview && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-[11px] text-muted-foreground">
               Preview group: each job sampled the newest part of the window (up to 100 rows). Run a
               full group for complete extracts.
             </p>
@@ -327,24 +331,26 @@ export default function GroupDetailPage() {
       </Card>
 
       {customers.map(([customer, jobs]) => (
-        <Card key={customer} className="mb-3">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-border/60 pb-2">
-            <CardTitle className="text-sm font-semibold text-foreground">{customer}</CardTitle>
-            <span className="text-[11px] text-muted-foreground">
+        <Card key={customer} className="mb-2">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5">
+            <CardTitle className="text-xs font-semibold uppercase tracking-wide text-foreground">
+              {customer}
+            </CardTitle>
+            <span className="text-[10px] text-muted-foreground">
               {jobs.length} search{jobs.length === 1 ? "" : "es"} ·{" "}
               {num(jobs.reduce((sum, job) => sum + (job.rows_written || 0), 0))} rows
             </span>
           </CardHeader>
           <CardContent className="overflow-x-auto p-0">
-            <table className="w-full min-w-[900px] text-left text-sm">
-              <thead className="bg-muted/40 text-[11px] uppercase tracking-wider text-muted-foreground">
+            <table className="w-full min-w-[820px] text-left text-xs">
+              <thead className="bg-muted/40 text-[10px] uppercase tracking-wider text-muted-foreground">
                 <tr>
-                  <th className="px-3 py-2 font-medium">Search</th>
-                  <th className="px-3 py-2 font-medium">Source</th>
-                  <th className="px-3 py-2 font-medium">Status</th>
-                  <th className="px-3 py-2 text-right font-medium">Rows</th>
-                  <th className="px-3 py-2 font-medium">Error</th>
-                  <th className="px-3 py-2 text-right font-medium">Download</th>
+                  <th className="px-2.5 py-1 font-medium">Search</th>
+                  <th className="px-2.5 py-1 font-medium">Source</th>
+                  <th className="px-2.5 py-1 font-medium">Status</th>
+                  <th className="px-2.5 py-1 text-right font-medium">Rows</th>
+                  <th className="px-2.5 py-1 font-medium">Error</th>
+                  <th className="px-2.5 py-1 text-right font-medium">Download</th>
                 </tr>
               </thead>
               <tbody>
@@ -357,12 +363,10 @@ export default function GroupDetailPage() {
         </Card>
       ))}
 
-      <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
-        Each search runs as its own job against the index saved with it, so one failure never stops
-        the others. Retry failed creates a new group with only the failed/canceled searches; Re-run
-        with edit repeats any selection of these searches over a new window or with different run
-        settings. Either way the original group and its files stay intact. Cancel stops active jobs
-        and keeps whatever they already wrote as partial output.
+      <p className="mt-1.5 text-[10px] leading-4 text-muted-foreground">
+        Each search runs as its own job against its saved index; Retry failed re-runs only
+        failed/canceled searches, Re-run with edit repeats any selection over a new window. Cancel
+        stops active jobs and keeps partial output; the original group stays intact.
       </p>
 
       <RerunGroupDialog
