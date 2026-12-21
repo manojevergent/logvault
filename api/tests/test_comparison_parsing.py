@@ -99,6 +99,30 @@ def test_nr_timeseries_timestamp_columns_are_not_numeric_values():
     ]
 
 
+def test_nerdgraph_retries_a_transient_connection_drop(monkeypatch):
+    import httpx
+
+    calls = {"n": 0}
+
+    class FakeResp:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"data": {"actor": {"account": {"name": "acct"}}}}
+
+    def fake_post(*_args, **_kwargs):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+        return FakeResp()
+
+    monkeypatch.setattr(newrelic.httpx, "post", fake_post)
+    monkeypatch.setattr(newrelic.time, "sleep", lambda _seconds: None)
+    assert newrelic.test_connection(api_key="nrak", account_id=1, region="us") == "acct"
+    assert calls["n"] == 3
+
+
 def test_nr_multiple_numeric_columns_need_a_choice():
     with pytest.raises(newrelic.NewRelicError):
         newrelic.normalize_nr_results(

@@ -81,16 +81,26 @@ def _post_graphql(
 ) -> dict[str, Any]:
     if not api_key:
         raise NewRelicError("New Relic API key is missing")
-    try:
-        resp = httpx.post(
-            graphql_url(region),
-            json=payload,
-            headers={"API-Key": api_key, "Content-Type": "application/json"},
-            timeout=timeout,
-        )
-    except httpx.HTTPError as exc:
-        # The exception text carries the endpoint, never the API-Key header.
-        raise NewRelicError(f"could not reach New Relic: {exc}") from exc
+    url = graphql_url(region)
+    headers = {"API-Key": api_key, "Content-Type": "application/json"}
+    resp: httpx.Response | None = None
+    attempts = 3
+    for attempt in range(1, attempts + 1):
+        try:
+            resp = httpx.post(url, json=payload, headers=headers, timeout=timeout)
+            break
+        except httpx.TransportError as exc:
+            # NerdGraph occasionally closes a connection without a response;
+            # retry those transport drops before surfacing the error. Never
+            # retry auth/validation failures (those are typed HTTP responses).
+            if attempt >= attempts:
+                # The exception text carries the endpoint, never the API-Key header.
+                raise NewRelicError(f"could not reach New Relic: {exc}") from exc
+            time.sleep(min(2 ** (attempt - 1), 4))
+        except httpx.HTTPError as exc:
+            raise NewRelicError(f"could not reach New Relic: {exc}") from exc
+    if resp is None:
+        raise NewRelicError("could not reach New Relic: no response")
 
     try:
         body = resp.json()
