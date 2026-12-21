@@ -168,7 +168,7 @@ export default function ComparePage() {
         </div>
       )}
 
-      <div className="grid gap-3">
+      <div className="grid gap-2">
         {comparisons.map((comparison) => (
           <ComparisonCard key={comparison.id} comparison={comparison} onDeleted={refresh} />
         ))}
@@ -255,44 +255,66 @@ function ComparisonCard({
     onError: (error: Error) => setDeleteError(error.message),
   });
 
+  const sourcesLine = [
+    `Last9 · ${comparison.last9_index_name ?? "index"}${
+      comparison.last9_region_code ? ` · ${comparison.last9_region_code}` : ""
+    }`,
+    `New Relic · ${comparison.nr_credential_label ?? "connection"}${
+      comparison.nr_account_id ? ` · ${comparison.nr_account_id}` : ""
+    }`,
+    ...(comparison.last_run_at ? [`ran ${timeAgo(comparison.last_run_at)}`] : []),
+  ].join("  ");
+
   return (
     <Card className="transition-shadow">
-      <CardContent className="flex flex-wrap items-start justify-between gap-4 p-4">
-        <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
+      <CardContent className="flex items-center justify-between gap-3 px-3 py-1.5">
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5">
             <Link
               href={`/compare/${comparison.id}`}
-              className="text-sm font-semibold hover:text-primary"
+              className="truncate text-xs font-semibold hover:text-primary"
             >
               {comparison.name}
             </Link>
             {comparison.last_run_status && (
               <Badge tone={STATUS_TONE[comparison.last_run_status] ?? "neutral"}>
-                last run {comparison.last_run_status}
+                {comparison.last_run_status}
               </Badge>
             )}
             {parity && <Badge tone={parity.tone}>{parity.label}</Badge>}
-          </div>
-          {comparison.description && (
-            <p className="max-w-2xl text-xs text-muted-foreground">{comparison.description}</p>
-          )}
-          <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-            <Badge tone="neutral">
-              Last9 · {comparison.last9_index_name ?? "index"}
-              {comparison.last9_region_code ? ` · ${comparison.last9_region_code}` : ""}
-            </Badge>
-            <Badge tone="info">
-              New Relic · {comparison.nr_credential_label ?? "connection"}
-              {comparison.nr_account_id ? ` · ${comparison.nr_account_id}` : ""}
-            </Badge>
-            {comparison.last_run_at && (
-              <span title={new Date(comparison.last_run_at).toLocaleString()}>
-                ran {timeAgo(comparison.last_run_at)}
+            {comparison.description && (
+              <span
+                className="min-w-0 truncate text-[10px] text-muted-foreground"
+                title={comparison.description}
+              >
+                · {comparison.description}
               </span>
             )}
           </div>
+          <p
+            className="mt-0.5 truncate font-mono text-[10px] leading-3 text-muted-foreground"
+            title={sourcesLine}
+          >
+            <span className="text-foreground/80">
+              Last9 · {comparison.last9_index_name ?? "index"}
+              {comparison.last9_region_code ? ` · ${comparison.last9_region_code}` : ""}
+            </span>
+            <span className="mx-2 text-muted-foreground/50">|</span>
+            <span className="text-foreground/80">
+              New Relic · {comparison.nr_credential_label ?? "connection"}
+              {comparison.nr_account_id ? ` · ${comparison.nr_account_id}` : ""}
+            </span>
+            {comparison.last_run_at && (
+              <>
+                <span className="mx-2 text-muted-foreground/50">|</span>
+                <span title={new Date(comparison.last_run_at).toLocaleString()}>
+                  ran {timeAgo(comparison.last_run_at)}
+                </span>
+              </>
+            )}
+          </p>
           {comparison.last_run_at && (
-            <div className="flex flex-wrap gap-4 font-mono text-[11px] text-muted-foreground">
+            <div className="mt-0.5 flex flex-wrap gap-3 font-mono text-[10px] leading-3 text-muted-foreground">
               <span>Last9: {fmt(comparison.last_run_last9_total)}</span>
               <span>New Relic: {fmt(comparison.last_run_newrelic_total)}</span>
               {delta != null && (
@@ -303,29 +325,34 @@ function ComparisonCard({
               )}
             </div>
           )}
-          {deleteError && <p className="text-xs text-danger">{deleteError}</p>}
+          {deleteError && <p className="text-[10px] text-danger">{deleteError}</p>}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1">
           <Link href={`/compare/${comparison.id}`}>
-            <Button size="sm" variant="outline">
+            <Button size="sm" variant="outline" className="h-7 px-2 text-[11px]">
               Open
-              <ArrowRight className="h-3.5 w-3.5" />
+              <ArrowRight className="h-3 w-3" />
             </Button>
           </Link>
           {confirmDelete ? (
             <>
-              <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-[11px]"
+                onClick={() => setConfirmDelete(false)}
+              >
                 Cancel
               </Button>
               <Button
                 variant="outline"
                 size="sm"
-                className="text-danger"
+                className="h-7 px-2 text-[11px] text-danger"
                 onClick={() => del.mutate()}
                 disabled={del.isPending}
               >
-                {del.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {del.isPending && <Loader2 className="h-3 w-3 animate-spin" />}
                 Delete
               </Button>
             </>
@@ -333,10 +360,11 @@ function ComparisonCard({
             <Button
               size="icon"
               variant="ghost"
+              className="h-7 w-7"
               aria-label={`Delete ${comparison.name}`}
               onClick={() => setConfirmDelete(true)}
             >
-              <Trash2 className="h-4 w-4 text-danger" />
+              <Trash2 className="h-3.5 w-3.5 text-danger" />
             </Button>
           )}
         </div>
