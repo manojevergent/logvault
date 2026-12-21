@@ -28,6 +28,8 @@ _TIME_KEYS = frozenset(
         "endTime",
         "beginTimeMillis",
         "endTimeMillis",
+        "beginTimeSeconds",
+        "endTimeSeconds",
         "startTime",
         "timestamp",
         "timeSince",
@@ -338,12 +340,12 @@ def _parse_epoch(value: Any) -> float | None:
 
 
 def _row_bucket_start(row: dict[str, Any], fallback: int) -> float:
-    for key in ("beginTimeMillis", "beginTime", "startTime", "timestamp"):
+    for key in ("beginTimeMillis", "beginTimeSeconds", "beginTime", "startTime", "timestamp"):
         if key in row:
             parsed = _parse_epoch(row[key])
             if parsed is not None:
                 return parsed
-    for key in ("endTimeMillis", "endTime"):
+    for key in ("endTimeMillis", "endTimeSeconds", "endTime"):
         if key in row:
             parsed = _parse_epoch(row[key])
             if parsed is not None:
@@ -431,10 +433,12 @@ def normalize_nr_results(
             key in row
             for key in (
                 "beginTimeMillis",
+                "beginTimeSeconds",
                 "beginTime",
                 "startTime",
                 "timestamp",
                 "endTimeMillis",
+                "endTimeSeconds",
                 "endTime",
             )
         )

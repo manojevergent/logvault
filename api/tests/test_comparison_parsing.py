@@ -78,6 +78,27 @@ def test_nr_results_without_timeseries_make_one_whole_window_point():
     assert series == [{"start_epoch": 100, "end_epoch": 200, "value": 9}]
 
 
+def test_nr_timeseries_timestamp_columns_are_not_numeric_values():
+    start = 1_700_000_000
+    total, series, field = newrelic.normalize_nr_results(
+        [
+            {"beginTimeSeconds": start, "endTimeSeconds": start + 60, "count": 3},
+            {"beginTimeSeconds": start + 60, "endTimeSeconds": start + 120, "count": 4},
+        ],
+        start_epoch=start,
+        end_epoch=start + 120,
+        bucket_seconds=60,
+        value_field=None,
+        mode="sum",
+    )
+    assert field == "count"
+    assert total == 7
+    assert series == [
+        {"start_epoch": start, "end_epoch": start + 60, "value": 3},
+        {"start_epoch": start + 60, "end_epoch": start + 120, "value": 4},
+    ]
+
+
 def test_nr_multiple_numeric_columns_need_a_choice():
     with pytest.raises(newrelic.NewRelicError):
         newrelic.normalize_nr_results(
