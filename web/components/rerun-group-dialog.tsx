@@ -48,6 +48,7 @@ export function RerunGroupDialog({
   const [batchSize, setBatchSize] = React.useState(100);
   const [format, setFormat] = React.useState<"csv" | "jsonl">("csv");
   const [preview, setPreview] = React.useState(false);
+  const [mergeOutput, setMergeOutput] = React.useState(false);
   const [selected, setSelected] = React.useState<Set<number>>(new Set());
   // The zone the inputs were seeded in. Kept separately from the live `tz` so a
   // timezone switch elsewhere on the page cannot reinterpret the wall-clock
@@ -76,6 +77,7 @@ export function RerunGroupDialog({
     setBatchSize(group.id_batch_size);
     setFormat(group.output_format === "jsonl" ? "jsonl" : "csv");
     setPreview(group.is_preview);
+    setMergeOutput(Boolean(group.merge_output));
     setSelected(new Set(group.jobs.map((job) => job.id)));
   }, [open, group, tz]);
 
@@ -124,6 +126,7 @@ export function RerunGroupDialog({
       id_batch_size: batchSize,
       output_format: format,
       is_preview: preview,
+      merge_output: mergeOutput,
       job_ids: group.jobs.filter((job) => selected.has(job.id)).map((job) => job.id),
     });
   }
@@ -234,6 +237,14 @@ export function RerunGroupDialog({
               onChange={(event) => setPreview(event.target.checked)}
             />
             Preview — sample up to 100 rows per search instead of the full window
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={mergeOutput}
+              onChange={(event) => setMergeOutput(event.target.checked)}
+            />
+            Merge searches into one downloadable file
           </label>
 
           <div>

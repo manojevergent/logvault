@@ -24,6 +24,7 @@ export default function NewGroupPage() {
   const [name, setName] = React.useState("");
   const [preset, setPreset] = React.useState<number | "custom">(3600);
   const [format, setFormat] = React.useState<"csv" | "jsonl">("csv");
+  const [mergeOutput, setMergeOutput] = React.useState(false);
   const nowSec = Math.floor(Date.now() / 1000);
   const [customStart, setCustomStart] = React.useState(epochToLocal(nowSec - 3600, "UTC"));
   const [customEnd, setCustomEnd] = React.useState(epochToLocal(nowSec, "UTC"));
@@ -123,6 +124,7 @@ export default function NewGroupPage() {
         end_epoch: window.end,
         output_format: format,
         is_preview: isPreview,
+        merge_output: mergeOutput,
       }),
     onSuccess: (group) => router.push(`/groups/${group.id}`),
   });
@@ -336,6 +338,25 @@ export default function NewGroupPage() {
                   <option value="jsonl">JSONL</option>
                 </select>
               </div>
+
+              <label className="flex items-start gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={mergeOutput}
+                  onChange={(event) => setMergeOutput(event.target.checked)}
+                  className="mt-0.5 h-4 w-4"
+                />
+                <span>
+                  <span className="font-medium text-foreground">
+                    Merge searches into one file
+                  </span>
+                  <span className="block text-muted-foreground">
+                    After the group finishes, download all rows as one{" "}
+                    {format === "jsonl" ? "JSONL" : "CSV"} (columns unioned, rows in search
+                    order).
+                  </span>
+                </span>
+              </label>
 
               <div className="border-t border-border/60 pt-3 text-xs text-muted-foreground">
                 <p>

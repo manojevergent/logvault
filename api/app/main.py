@@ -84,6 +84,7 @@ app.include_router(indexes.router, dependencies=_auth_dep)
 app.include_router(jobs.router, dependencies=_auth_dep)
 app.include_router(jobs.public_router)  # /download (signed URL) + /progress (SSE) do their own auth
 app.include_router(groups.router, dependencies=_auth_dep)
+app.include_router(groups.public_router)  # /groups/{id}/merged-download (signed URL)
 app.include_router(comparisons.router, dependencies=_auth_dep)
 app.include_router(schedules.router, dependencies=_auth_dep)
 app.include_router(labels.router, dependencies=_auth_dep)

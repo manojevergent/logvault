@@ -257,6 +257,8 @@ class ExtractionGroup(Base):
     id_batch_size: Mapped[int] = mapped_column(Integer, default=100)
     output_format: Mapped[str] = mapped_column(String(10), default="csv")
     is_preview: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Combine every job's raw output into one downloadable file on demand.
+    merge_output: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Set when a group was created by "retry failed" on another group.
     parent_group_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
 

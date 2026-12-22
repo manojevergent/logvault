@@ -532,6 +532,7 @@ class GroupCreate(BatchCreate):
     the name is what the operator sees on the Groups page."""
 
     name: str = ""
+    merge_output: bool = False
 
 
 class GroupRerun(BaseModel):
@@ -550,6 +551,7 @@ class GroupRerun(BaseModel):
     id_batch_size: int | None = None
     output_format: Literal["csv", "jsonl"] | None = None
     is_preview: bool | None = None
+    merge_output: bool | None = None
     # Subset of this group's jobs. Omitted = every search in the group.
     job_ids: list[int] | None = None
 
@@ -568,6 +570,8 @@ class GroupSummary(BaseModel):
     id_batch_size: int
     output_format: str
     is_preview: bool
+    merge_output: bool = False
+    merged_url: str | None = None
     parent_group_id: int | None = None
     total_jobs: int
     completed: int

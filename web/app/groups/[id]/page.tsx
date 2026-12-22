@@ -275,6 +275,17 @@ export default function GroupDetailPage() {
               Cancel group
             </Button>
           )}
+          {data.merged_url && (
+            <a href={`${API_BASE}${data.merged_url}`}>
+              <Button size="sm" variant="outline">
+                <Download className="h-3.5 w-3.5" />
+                Merged {data.output_format === "jsonl" ? "JSONL" : "CSV"}
+              </Button>
+            </a>
+          )}
+          {data.merge_output && !data.merged_url && !active(data) && (
+            <span className="text-[10px] text-muted-foreground">No merged output available</span>
+          )}
           <Link href="/groups/new">
             <Button size="sm">New group</Button>
           </Link>

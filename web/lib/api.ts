@@ -1341,6 +1341,8 @@ export type GroupSummary = {
   id_batch_size: number;
   output_format: string;
   is_preview: boolean;
+  merge_output?: boolean;
+  merged_url?: string | null;
   parent_group_id: number | null;
   total_jobs: number;
   completed: number;
@@ -1362,6 +1364,7 @@ export type GroupInput = {
   id_batch_size?: number;
   output_format?: "csv" | "jsonl";
   is_preview?: boolean;
+  merge_output?: boolean;
 };
 
 export const listGroups = (limit = 50) => req<GroupSummary[]>(`/groups?limit=${limit}`);
@@ -1381,6 +1384,7 @@ export type GroupRerunInput = {
   id_batch_size?: number;
   output_format?: "csv" | "jsonl";
   is_preview?: boolean;
+  merge_output?: boolean;
   job_ids?: number[];
 };
 

@@ -7,13 +7,15 @@ jobs, so a group can never claim more than its runs actually did.
 
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import audit, s3
+from app import audit, group_merge, s3, signing
 from app.database import get_db
 from app.deps import get_current_user
 from app.models import ExtractionGroup, IndexTarget, Job, Last9Credential, User
@@ -33,6 +35,7 @@ from app.schemas import (
 )
 
 router = APIRouter(prefix="/groups", tags=["groups"])
+public_router = APIRouter(prefix="/groups", tags=["groups"])
 
 ACTIVE_STATUSES = ("queued", "running", "paused")
 
@@ -53,6 +56,13 @@ def _group_status(jobs: list[Job]) -> GroupStatus:
 
 
 def _summary(group: ExtractionGroup, jobs: list[Job]) -> GroupSummary:
+    merge_output = bool(getattr(group, "merge_output", False))
+    merged_ready = (
+        merge_output
+        and bool(jobs)
+        and not any(j.status in ACTIVE_STATUSES for j in jobs)
+        and any(j.output_file_path for j in jobs)
+    )
     return GroupSummary(
         id=group.id,
         name=group.name,
@@ -65,6 +75,8 @@ def _summary(group: ExtractionGroup, jobs: list[Job]) -> GroupSummary:
         id_batch_size=group.id_batch_size,
         output_format=group.output_format,
         is_preview=bool(group.is_preview),
+        merge_output=merge_output,
+        merged_url=signing.make_group_download_url(group.id) if merged_ready else None,
         parent_group_id=group.parent_group_id,
         total_jobs=len(jobs),
         completed=sum(1 for job in jobs if job.status == "completed"),
@@ -278,6 +290,7 @@ def create_group(
         id_batch_size=body.id_batch_size,
         output_format=body.output_format,
         is_preview=body.is_preview,
+        merge_output=bool(body.merge_output),
     )
     db.add(group)
     db.flush()
@@ -405,6 +418,7 @@ def retry_group(
         id_batch_size=group.id_batch_size,
         output_format=group.output_format,
         is_preview=group.is_preview,
+        merge_output=bool(getattr(group, "merge_output", False)),
         parent_group_id=group.id,
     )
     db.add(retry)
@@ -503,6 +517,11 @@ def rerun_group(
         )
     output_format = group.output_format if body.output_format is None else body.output_format
     is_preview = group.is_preview if body.is_preview is None else body.is_preview
+    merge_output = (
+        bool(getattr(group, "merge_output", False))
+        if body.merge_output is None
+        else bool(body.merge_output)
+    )
     name = (body.name or "").strip() or f"{group.name} (re-run)"
 
     plans = _resolve_sources(db, selected)
@@ -516,6 +535,7 @@ def rerun_group(
         id_batch_size=id_batch_size,
         output_format=output_format,
         is_preview=is_preview,
+        merge_output=merge_output,
         parent_group_id=group.id,
     )
     db.add(rerun)
@@ -557,5 +577,44 @@ def rerun_group(
             "chunk_hours": chunk_hours,
             "id_batch_size": id_batch_size,
             "output_format": output_format,
+        },
+    )
+
+
+@public_router.get("/{group_id}/merged-download", response_model=None)
+def merged_download(
+    group_id: int,
+    exp: int,
+    sig: str,
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """Stream all available per-search outputs of a merged group as one file."""
+    if not signing.verify_group_download(group_id, exp, sig):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "invalid or expired link")
+    group = _get_or_404(db, group_id)
+    if not bool(getattr(group, "merge_output", False)):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "merged output is not enabled for this group"
+        )
+    jobs = _jobs_for(db, group.id)
+    if any(job.status in ACTIVE_STATUSES for job in jobs):
+        raise HTTPException(status.HTTP_409_CONFLICT, "group is still running")
+    paths = [
+        job.output_file_path
+        for job in jobs
+        if job.output_file_path and os.path.exists(job.output_file_path)
+    ]
+    if not paths:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "no completed job outputs to merge"
+        )
+    fmt = "jsonl" if group.output_format == "jsonl" else "csv"
+    filename = group_merge.merged_filename(group, fmt)
+    return StreamingResponse(
+        group_merge.iter_merged_group(paths, fmt),
+        media_type="application/x-ndjson" if fmt == "jsonl" else "text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
         },
     )

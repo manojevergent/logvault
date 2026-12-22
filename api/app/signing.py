@@ -32,6 +32,18 @@ def verify(job_id: int, exp: int, sig: str) -> bool:
     return hmac.compare_digest(sig, _sign(job_id, exp))
 
 
+def make_group_download_url(group_id: int) -> str:
+    """Signed link for a group's on-demand merged output."""
+    exp = int(time.time()) + get_settings().download_url_ttl_seconds
+    return f"/groups/{group_id}/merged-download?exp={exp}&sig={_sign(group_id, exp, 'group')}"
+
+
+def verify_group_download(group_id: int, exp: int, sig: str) -> bool:
+    if exp < int(time.time()):
+        return False
+    return hmac.compare_digest(sig, _sign(group_id, exp, "group"))
+
+
 # Long enough to outlive a job that runs all day, because EventSource reconnects
 # on its own and a ticket that expires mid-run would silently stop the feed.
 PROGRESS_TICKET_TTL_SECONDS = 12 * 3600
