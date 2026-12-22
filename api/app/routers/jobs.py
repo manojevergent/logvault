@@ -370,7 +370,6 @@ def _resolve_batch_plans(
             )
         # Explicit per-entry source wins; otherwise the search's remembered
         # source. Anything still missing names the search that needs one.
-        credential_id = item.credential_id if item.credential_id is not None else tpl.credential_id
         raw_ids = (
             item.index_target_ids
             if getattr(item, "index_target_ids", None)
@@ -380,9 +379,25 @@ def _resolve_batch_plans(
                 else ordered_index_ids(tpl.index_target_ids, tpl.index_target_id)
             )
         )
-        if credential_id is None or not raw_ids or (
-            item.region_code is None and tpl.region_code is None
-        ):
+        if not raw_ids or (item.region_code is None and tpl.region_code is None):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                f"search {tpl.name!r} has no source: pick one per row or save a default on the search",
+            )
+        targets = resolve_index_targets(db, raw_ids)
+        index_ids = selection_ids(targets)
+        # The index target owns the current connection; prefer it over a stale
+        # credential remembered on the template/job. An explicit per-entry
+        # credential still wins for callers that override the source.
+        target_credential = next(
+            (t.credential_id for t in targets if t.credential_id is not None), None
+        )
+        credential_id = (
+            item.credential_id
+            if item.credential_id is not None
+            else (target_credential if target_credential is not None else tpl.credential_id)
+        )
+        if credential_id is None:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
                 f"search {tpl.name!r} has no source: pick one per row or save a default on the search",
@@ -392,8 +407,6 @@ def _resolve_batch_plans(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
                 f"credential no longer exists (search {tpl.name!r})",
             )
-        targets = resolve_index_targets(db, raw_ids)
-        index_ids = selection_ids(targets)
         region_code = targets[0].region_code
         explicit_region = item.region_code if item.region_code is not None else tpl.region_code
         if explicit_region and explicit_region != region_code:
@@ -1004,18 +1017,22 @@ def retry_job(
     orig = _get_or_404(db, job_id)
     if orig.status not in ("failed", "canceled"):
         raise HTTPException(status.HTTP_409_CONFLICT, f"cannot retry a {orig.status} job")
-    # An old job's credential may since have been deleted; the source profile
-    # knows the current one. Without this, retrying such a job just re-fails
-    # with "missing credential/index", forever.
+    # An old job's credential may since have been deleted or replaced; the
+    # source profile knows the current one. Prefer the index target's live
+    # credential over a stale id remembered on the old job row.
+    idx = db.get(IndexTarget, orig.index_target_id)
     credential_id = orig.credential_id
-    if db.get(Last9Credential, credential_id) is None:
-        idx = db.get(IndexTarget, orig.index_target_id)
-        credential_id = idx.credential_id if idx else None
-        if credential_id is None or db.get(Last9Credential, credential_id) is None:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_ENTITY,
-                "credential no longer exists and this source has none — set one on the index",
-            )
+    if (
+        idx is not None
+        and idx.credential_id is not None
+        and db.get(Last9Credential, idx.credential_id) is not None
+    ):
+        credential_id = idx.credential_id
+    if credential_id is None or db.get(Last9Credential, credential_id) is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "credential no longer exists and this source has none — set one on the index",
+        )
 
     job = Job(
         status="queued",

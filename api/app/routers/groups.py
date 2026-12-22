@@ -154,9 +154,10 @@ def _resolve_sources(db: Session, jobs: list[Job]) -> list[tuple[Job, int]]:
                 f"index for {label} no longer exists",
             )
         idx = indexes[job_index_ids[0]]
-        credential_id = job.credential_id
-        if credential_id not in credentials:
-            credential_id = idx.credential_id
+        # Prefer the index target's current credential: a job saved before a
+        # credential swap still carries the old id, but the source profile is
+        # the authority on which connection can query it.
+        credential_id = idx.credential_id if idx.credential_id in credentials else job.credential_id
         if credential_id is None or credential_id not in credentials:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
