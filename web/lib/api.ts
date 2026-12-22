@@ -1369,6 +1369,11 @@ export type GroupInput = {
 
 export const listGroups = (limit = 50) => req<GroupSummary[]>(`/groups?limit=${limit}`);
 export const getGroup = (id: number) => req<GroupDetail>(`/groups/${id}`);
+export const setGroupMerge = (id: number, merge_output: boolean) =>
+  req<GroupDetail>(`/groups/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ merge_output }),
+  });
 export const createGroup = (body: GroupInput) =>
   req<GroupDetail>("/groups", { method: "POST", body: JSON.stringify(body) });
 export const cancelGroup = (id: number) =>

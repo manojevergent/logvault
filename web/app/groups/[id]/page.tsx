@@ -21,6 +21,7 @@ import {
   listIndexes,
   rerunGroup,
   retryGroup,
+  setGroupMerge,
 } from "@/lib/api";
 import { Tz, formatEpoch, useTz } from "@/lib/time";
 
@@ -152,6 +153,13 @@ export default function GroupDetailPage() {
       setRerunOpen(false);
       qc.invalidateQueries({ queryKey: ["groups"] });
       router.push(`/groups/${created.id}`);
+    },
+  });
+  const merge = useMutation({
+    mutationFn: () => setGroupMerge(id, true),
+    onSuccess: (updated) => {
+      qc.setQueryData(["group", id], updated);
+      qc.invalidateQueries({ queryKey: ["groups"] });
     },
   });
 
@@ -286,6 +294,21 @@ export default function GroupDetailPage() {
           {data.merge_output && !data.merged_url && !active(data) && (
             <span className="text-[10px] text-muted-foreground">No merged output available</span>
           )}
+          {data.merge_output && !data.merged_url && active(data) && (
+            <span className="text-[10px] text-muted-foreground">Merged file when complete</span>
+          )}
+          {!data.merge_output && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={merge.isPending || data.total_jobs === 0}
+              onClick={() => merge.mutate()}
+              title="Enable a single merged download for all searches in this group"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Merge searches
+            </Button>
+          )}
           <Link href="/groups/new">
             <Button size="sm">New group</Button>
           </Link>
@@ -294,6 +317,9 @@ export default function GroupDetailPage() {
 
       {retry.isError && (
         <p className="mb-2 text-xs text-danger">{(retry.error as Error).message}</p>
+      )}
+      {merge.isError && (
+        <p className="mb-2 text-xs text-danger">{(merge.error as Error).message}</p>
       )}
 
       <Card className="mb-2">

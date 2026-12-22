@@ -32,6 +32,7 @@ from app.schemas import (
     GroupRerun,
     GroupStatus,
     GroupSummary,
+    GroupUpdate,
 )
 
 router = APIRouter(prefix="/groups", tags=["groups"])
@@ -253,6 +254,30 @@ def list_groups(
 @router.get("/{group_id}", response_model=GroupDetail)
 def get_group(group_id: int, db: Session = Depends(get_db)) -> GroupDetail:
     return _detail(db, _get_or_404(db, group_id))
+
+
+@router.patch("/{group_id}", response_model=GroupDetail)
+def update_group(
+    group_id: int,
+    body: GroupUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> GroupDetail:
+    """Allow turning the merged output on for an existing group."""
+    group = _get_or_404(db, group_id)
+    if body.merge_output is not None:
+        group.merge_output = bool(body.merge_output)
+        audit.record(
+            db,
+            "update",
+            "group",
+            group.id,
+            {"merge_output": group.merge_output},
+            user_id=user.email,
+        )
+        db.commit()
+        db.refresh(group)
+    return _detail(db, group)
 
 
 @router.post("", response_model=GroupDetail, status_code=status.HTTP_201_CREATED)

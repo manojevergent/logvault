@@ -556,6 +556,10 @@ class GroupRerun(BaseModel):
     job_ids: list[int] | None = None
 
 
+class GroupUpdate(BaseModel):
+    merge_output: bool | None = None
+
+
 class GroupSummary(BaseModel):
     id: int
     name: str
