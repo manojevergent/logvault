@@ -299,21 +299,23 @@ export default function NewGroupPage() {
                   </Button>
                 </div>
                 {preset === "custom" && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="space-y-1">
-                      <Label className="text-[11px]">Start</Label>
+                  <div className="grid grid-cols-1 gap-2">
+                    <div className="min-w-0 space-y-1">
+                      <Label className="text-[11px]">Start (UTC)</Label>
                       <Input
                         type="datetime-local"
                         value={customStart}
                         onChange={(event) => setCustomStart(event.target.value)}
+                        className="w-full min-w-0"
                       />
                     </div>
-                    <div className="space-y-1">
-                      <Label className="text-[11px]">End</Label>
+                    <div className="min-w-0 space-y-1">
+                      <Label className="text-[11px]">End (UTC)</Label>
                       <Input
                         type="datetime-local"
                         value={customEnd}
                         onChange={(event) => setCustomEnd(event.target.value)}
+                        className="w-full min-w-0"
                       />
                     </div>
                   </div>
