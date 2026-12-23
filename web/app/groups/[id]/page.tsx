@@ -1,7 +1,15 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Download, Loader2, PencilLine, RefreshCw, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronsUpDown,
+  Download,
+  Loader2,
+  PencilLine,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import * as React from "react";
@@ -9,7 +17,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RerunGroupDialog } from "@/components/rerun-group-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   API_BASE,
   GroupDetail,
@@ -65,12 +73,20 @@ function fmtWhen(value: string | null | undefined, tz: Tz = "UTC"): string {
   })} ${tz}`;
 }
 
-function JobRow({ job, source }: { job: Job; source: string }) {
+function JobRow({
+  job,
+  source,
+  customer,
+}: {
+  job: Job;
+  source: string;
+  customer: string;
+}) {
   const meta = JOB_STATUS[job.status] ?? { label: job.status, tone: "neutral" as const };
   const label = job.filter_spec.label || `Job #${job.id}`;
   return (
-    <tr className="border-t border-border/60 align-middle">
-      <td className="px-2.5 py-1">
+    <tr className="border-b border-border/60 last:border-0 align-middle hover:bg-accent/30">
+      <td className="px-3 py-1.5">
         <Link
           href={`/jobs/${job.id}`}
           className="text-xs font-medium text-primary hover:underline"
@@ -79,12 +95,19 @@ function JobRow({ job, source }: { job: Job; source: string }) {
         </Link>
         <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">#{job.id}</span>
       </td>
-      <td className="px-2.5 py-1 font-mono text-[10px] text-muted-foreground">{source}</td>
-      <td className="px-2.5 py-1">
+      <td className="max-w-[12rem] truncate px-3 py-1.5 text-[11px]" title={customer}>
+        {customer}
+      </td>
+      <td className="whitespace-nowrap px-3 py-1.5 font-mono text-[10px] text-muted-foreground">
+        {source}
+      </td>
+      <td className="whitespace-nowrap px-3 py-1.5">
         <Badge tone={meta.tone}>{meta.label}</Badge>
       </td>
-      <td className="px-2.5 py-1 text-right font-mono text-[11px]">{num(job.rows_written)}</td>
-      <td className="max-w-[16rem] px-2.5 py-1 text-[11px] text-danger">
+      <td className="whitespace-nowrap px-3 py-1.5 text-right font-mono text-[11px] tabular-nums">
+        {num(job.rows_written)}
+      </td>
+      <td className="max-w-[18rem] px-3 py-1.5 text-[11px] text-danger">
         {job.error_message ? (
           <span className="line-clamp-1" title={job.error_message}>
             {job.error_message}
@@ -93,7 +116,7 @@ function JobRow({ job, source }: { job: Job; source: string }) {
           <span className="text-muted-foreground">—</span>
         )}
       </td>
-      <td className="px-2.5 py-1 text-right">
+      <td className="whitespace-nowrap px-3 py-1.5 text-right">
         {job.download_url ? (
           <a
             href={`${API_BASE}${job.download_url}`}
@@ -110,6 +133,16 @@ function JobRow({ job, source }: { job: Job; source: string }) {
   );
 }
 
+type JobSortKey = "search" | "customer" | "source" | "status" | "rows";
+const JOB_STATUS_ORDER: Record<string, number> = {
+  running: 0,
+  queued: 1,
+  paused: 2,
+  failed: 3,
+  canceled: 4,
+  completed: 5,
+};
+
 export default function GroupDetailPage() {
   const id = Number(useParams().id);
   const router = useRouter();
@@ -117,6 +150,9 @@ export default function GroupDetailPage() {
   const [tz, setTz] = useTz();
   const [confirmCancel, setConfirmCancel] = React.useState(false);
   const [rerunOpen, setRerunOpen] = React.useState(false);
+  const [sort, setSort] = React.useState<{ key: JobSortKey; dir: "asc" | "desc" } | null>(
+    null
+  );
 
   const group = useQuery({
     queryKey: ["group", id],
@@ -200,17 +236,62 @@ export default function GroupDetailPage() {
     return names.length ? `${names.join(", ")} · ${job.region_code}` : job.region_code;
   };
 
-  const byCustomer = new Map<string, Job[]>();
-  for (const job of data.jobs) {
-    const customer = job.filter_spec.customer?.trim() || "(unassigned)";
-    const bucket = byCustomer.get(customer);
-    if (bucket) bucket.push(job);
-    else byCustomer.set(customer, [job]);
+  const customerOf = (job: Job) => job.filter_spec.customer?.trim() || "(unassigned)";
+  const sortedJobs = [...data.jobs];
+  if (sort) {
+    const sign = sort.dir === "asc" ? 1 : -1;
+    sortedJobs.sort((a, b) => {
+      let result = 0;
+      switch (sort.key) {
+        case "search":
+          result = (a.filter_spec.label || `#${a.id}`).localeCompare(
+            b.filter_spec.label || `#${b.id}`
+          );
+          break;
+        case "customer":
+          result = customerOf(a).localeCompare(customerOf(b));
+          break;
+        case "source":
+          result = sourceFor(a).localeCompare(sourceFor(b));
+          break;
+        case "status":
+          result =
+            (JOB_STATUS_ORDER[a.status] ?? 99) - (JOB_STATUS_ORDER[b.status] ?? 99);
+          break;
+        case "rows":
+          result = a.rows_written - b.rows_written;
+          break;
+      }
+      return result * sign;
+    });
   }
-  const customers = [...byCustomer.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+
+  function toggleJobSort(key: JobSortKey) {
+    setSort((current) =>
+      current?.key === key
+        ? { key, dir: current.dir === "asc" ? "desc" : "asc" }
+        : { key, dir: "asc" }
+    );
+  }
+
+  function JobSortHeader({ label, sortKey }: { label: string; sortKey: JobSortKey }) {
+    const activeSort = sort?.key === sortKey;
+    return (
+      <button
+        type="button"
+        className="inline-flex items-center gap-1 text-left font-medium uppercase tracking-wider hover:text-foreground"
+        onClick={() => toggleJobSort(sortKey)}
+      >
+        {label}
+        <ChevronsUpDown
+          className={`h-3 w-3 ${activeSort ? "text-foreground" : "text-muted-foreground/60"}`}
+        />
+      </button>
+    );
+  }
 
   return (
-    <div className="mx-auto max-w-7xl animate-fade-in px-4 py-3">
+    <div className="mx-auto max-w-[1500px] animate-fade-in px-4 py-3">
       <Link
         href="/groups"
         className="mb-1 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
@@ -367,38 +448,45 @@ export default function GroupDetailPage() {
         </CardContent>
       </Card>
 
-      {customers.map(([customer, jobs]) => (
-        <Card key={customer} className="mb-2">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5">
-            <CardTitle className="text-xs font-semibold uppercase tracking-wide text-foreground">
-              {customer}
-            </CardTitle>
-            <span className="text-[10px] text-muted-foreground">
-              {jobs.length} search{jobs.length === 1 ? "" : "es"} ·{" "}
-              {num(jobs.reduce((sum, job) => sum + (job.rows_written || 0), 0))} rows
-            </span>
-          </CardHeader>
-          <CardContent className="overflow-x-auto p-0">
-            <table className="w-full min-w-[820px] text-left text-xs">
-              <thead className="bg-muted/40 text-[10px] uppercase tracking-wider text-muted-foreground">
-                <tr>
-                  <th className="px-2.5 py-1 font-medium">Search</th>
-                  <th className="px-2.5 py-1 font-medium">Source</th>
-                  <th className="px-2.5 py-1 font-medium">Status</th>
-                  <th className="px-2.5 py-1 text-right font-medium">Rows</th>
-                  <th className="px-2.5 py-1 font-medium">Error</th>
-                  <th className="px-2.5 py-1 text-right font-medium">Download</th>
-                </tr>
-              </thead>
-              <tbody>
-                {jobs.map((job) => (
-                  <JobRow key={job.id} job={job} source={sourceFor(job)} />
-                ))}
-              </tbody>
-            </table>
-          </CardContent>
-        </Card>
-      ))}
+      <Card className="mb-2 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[980px] text-left text-xs">
+            <thead className="border-b border-border bg-muted/50 text-[10px] text-muted-foreground">
+              <tr>
+                <th className="px-3 py-2">
+                  <JobSortHeader label="Search" sortKey="search" />
+                </th>
+                <th className="px-3 py-2">
+                  <JobSortHeader label="Customer" sortKey="customer" />
+                </th>
+                <th className="px-3 py-2">
+                  <JobSortHeader label="Source" sortKey="source" />
+                </th>
+                <th className="px-3 py-2">
+                  <JobSortHeader label="Status" sortKey="status" />
+                </th>
+                <th className="px-3 py-2 text-right">
+                  <JobSortHeader label="Rows" sortKey="rows" />
+                </th>
+                <th className="px-3 py-2 font-medium uppercase tracking-wider">Error</th>
+                <th className="px-3 py-2 text-right font-medium uppercase tracking-wider">
+                  Download
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {sortedJobs.map((job) => (
+                <JobRow
+                  key={job.id}
+                  job={job}
+                  source={sourceFor(job)}
+                  customer={customerOf(job)}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
 
       <p className="mt-1.5 text-[10px] leading-4 text-muted-foreground">
         Each search runs as its own job against its saved index; Retry failed re-runs only
