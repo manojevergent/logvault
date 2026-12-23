@@ -32,8 +32,8 @@ export default function GroupsPage() {
   });
 
   return (
-    <div className="mx-auto max-w-6xl animate-fade-in px-4 py-5">
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+    <div className="mx-auto max-w-6xl animate-fade-in px-4 py-3">
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-[11px] uppercase tracking-wider text-muted-foreground">Extract</p>
           <h1 className="text-xl font-semibold tracking-tight">Group extractions</h1>
@@ -76,66 +76,65 @@ export default function GroupsPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           {groups.data.map((group) => {
             const done = group.completed + group.failed + group.canceled;
             const pct = group.total_jobs ? Math.round((done / group.total_jobs) * 100) : 0;
             const meta = STATUS[group.status];
+            const pctClass =
+              group.status === "failed"
+                ? "text-danger"
+                : group.status === "partial"
+                  ? "text-warning"
+                  : group.status === "completed"
+                    ? "text-success"
+                    : group.status === "running"
+                      ? "text-primary"
+                      : "text-muted-foreground";
             return (
               <Link key={group.id} href={`/groups/${group.id}`} className="block">
                 <Card className="transition-shadow hover:shadow-card-hover">
-                  <CardContent className="p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium">{group.name}</span>
-                          <Badge tone={meta.tone}>{meta.label}</Badge>
-                          {group.is_preview && <Badge tone="neutral">preview</Badge>}
-                          {group.parent_group_id != null && <Badge tone="neutral">retry</Badge>}
-                        </div>
-                        <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                          {group.total_jobs} search{group.total_jobs === 1 ? "" : "es"} ·{" "}
-                          {formatEpoch(group.start_epoch)} → {formatEpoch(group.end_epoch)} UTC
-                          {group.created_by ? ` · ${group.created_by}` : ""}
-                        </p>
+                  <CardContent className="px-3 py-1.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate text-[13px] font-medium">{group.name}</span>
+                        <Badge tone={meta.tone}>{meta.label}</Badge>
+                        {group.is_preview && <Badge tone="neutral">preview</Badge>}
+                        {group.parent_group_id != null && <Badge tone="neutral">retry</Badge>}
                       </div>
-                      <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
-                    </div>
-
-                    <div className="mt-3 flex items-center gap-2">
-                      <div className="h-2 w-full overflow-hidden bg-muted">
-                        <div
-                          className={`h-full transition-all duration-300 ${
-                            group.status === "failed"
-                              ? "bg-danger"
-                              : group.status === "partial"
-                                ? "bg-warning"
-                                : "bg-success"
-                          }`}
-                          style={{ width: `${pct}%` }}
-                        />
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span
+                          className={`font-mono text-xs font-semibold tabular-nums ${pctClass}`}
+                          title={`${done} of ${group.total_jobs} searches complete`}
+                        >
+                          {pct}%
+                        </span>
+                        <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
                       </div>
-                      <span className="w-9 shrink-0 text-right font-mono text-[11px] text-muted-foreground">
-                        {pct}%
-                      </span>
                     </div>
-
-                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                      <span>
-                        <strong className="text-success">{group.completed}</strong> completed
+                    <div className="mt-0.5 flex items-center justify-between gap-3 text-[10px] leading-3 text-muted-foreground">
+                      <span className="min-w-0 truncate font-mono">
+                        {group.total_jobs} search{group.total_jobs === 1 ? "" : "es"} ·{" "}
+                        {formatEpoch(group.start_epoch)} → {formatEpoch(group.end_epoch)} UTC
+                        {group.created_by ? ` · ${group.created_by}` : ""}
                       </span>
-                      <span>
-                        <strong className={group.failed ? "text-danger" : "text-foreground"}>
-                          {group.failed}
-                        </strong>{" "}
-                        failed
+                      <span className="flex shrink-0 items-center gap-x-2 whitespace-nowrap font-mono">
+                        <span>
+                          <strong className="text-success">{group.completed}</strong> completed
+                        </span>
+                        <span>
+                          <strong className={group.failed ? "text-danger" : "text-foreground"}>
+                            {group.failed}
+                          </strong>{" "}
+                          failed
+                        </span>
+                        <span>
+                          <strong className="text-foreground">{group.running}</strong> running
+                        </span>
+                        <span>{group.queued} queued</span>
+                        {group.canceled > 0 && <span>{group.canceled} canceled</span>}
+                        <span>{num(group.rows_written)} rows</span>
                       </span>
-                      <span>
-                        <strong className="text-foreground">{group.running}</strong> running ·{" "}
-                        {group.queued} queued
-                      </span>
-                      {group.canceled > 0 && <span>{group.canceled} canceled</span>}
-                      <span className="ml-auto font-mono">{num(group.rows_written)} rows</span>
                     </div>
                   </CardContent>
                 </Card>
