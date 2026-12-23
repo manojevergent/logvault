@@ -303,7 +303,7 @@ export function TimeRangePicker({
                 })}
               </div>
 
-              <div className="mt-3 grid grid-cols-2 gap-2 border-t border-border pt-3">
+              <div className="mt-3 grid grid-cols-1 gap-2 border-t border-border pt-3">
                 <div className="space-y-1">
                   <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70">
                     Start
