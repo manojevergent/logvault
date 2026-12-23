@@ -289,11 +289,9 @@ export function TimeRangePicker({
                       }`}
                       className={cn(
                         "mx-auto flex h-7 w-7 items-center justify-center text-xs transition-colors",
-                        isStart || isEnd
+                        isStart || isEnd || inRange
                           ? "bg-primary font-semibold text-primary-foreground"
-                          : inRange
-                            ? "bg-accent text-foreground"
-                            : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                          : "text-muted-foreground hover:bg-accent hover:text-foreground",
                         today && !isStart && !isEnd && "ring-1 ring-inset ring-ring"
                       )}
                     >
