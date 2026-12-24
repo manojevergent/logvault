@@ -301,6 +301,30 @@ def test_unmatched_artifact_is_exposed_and_downloadable(client, monkeypatch, tmp
         assert zf.read(zf.namelist()[0]).startswith(b"timestamp,message")
 
 
+def test_running_job_exposes_unmatched_file_beside_partial_output(client, monkeypatch, tmp_path):
+    jid = _create(client, monkeypatch).json()["id"]
+    raw = tmp_path / f"job_{jid}.csv"
+    raw.write_text("timestamp,message\n1,matched\n", encoding="utf-8")
+    unmatched = tmp_path / f"job_{jid}.unmatched.csv"
+    unmatched.write_text("timestamp,message\n1,still unmatched\n", encoding="utf-8")
+
+    with client.session_factory() as db:
+        job = db.get(Job, jid)
+        job.status = "running"
+        job.output_file_path = str(raw)
+        job.unmatched_file_path = None
+        db.commit()
+
+    body = client.get(f"/jobs/{jid}").json()
+    assert body["has_unmatched"] is True
+    assert body["unmatched_url"]
+
+    resp = client.get(body["unmatched_url"])
+    assert resp.status_code == 200
+    assert "still unmatched" in resp.text
+    assert "unmatched" in resp.headers["content-disposition"]
+
+
 def test_canceled_job_exposes_its_partial_output(client, monkeypatch, tmp_path):
     jid = _create(client, monkeypatch).json()["id"]
     partial = tmp_path / "partial.csv"

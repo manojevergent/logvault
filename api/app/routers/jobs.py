@@ -72,6 +72,48 @@ _PROGRESS_POLL_RUNNING = 1.0
 _PROGRESS_POLL_IDLE = 3.0
 
 
+def _resolve_unmatched_path(job: Job) -> str | None:
+    """Locate a job's unmatched-line CSV.
+
+    Completed jobs have the published (possibly zipped) path on the row, but a
+    running, paused, failed, or canceled job streams its unmatched CSV beside
+    the output file before the final pointer is published. Fall back to that
+    adjacent file so every job with unmatched lines can expose a download.
+    """
+    stored = job.unmatched_file_path
+    if stored and os.path.exists(stored):
+        return stored
+    candidates: list[str] = []
+    if job.output_file_path:
+        root = os.path.dirname(job.output_file_path)
+        candidates.extend(
+            [
+                os.path.join(root, f"job_{job.id}.unmatched.csv"),
+                os.path.join(root, f"job_{job.id}.unmatched.csv.zip"),
+            ]
+        )
+    from app.config import get_settings
+
+    attempt_base = os.path.join(get_settings().storage_dir, "exports", f"job_{job.id}")
+    if os.path.isdir(attempt_base):
+        for name in sorted(os.listdir(attempt_base), reverse=True):
+            if not name.startswith("a"):
+                continue
+            attempt_dir = os.path.join(attempt_base, name)
+            if not os.path.isdir(attempt_dir):
+                continue
+            candidates.extend(
+                [
+                    os.path.join(attempt_dir, f"job_{job.id}.unmatched.csv"),
+                    os.path.join(attempt_dir, f"job_{job.id}.unmatched.csv.zip"),
+                ]
+            )
+    for candidate in candidates:
+        if os.path.exists(candidate):
+            return candidate
+    return None
+
+
 def _to_out(job: Job, credential_label: str | None = None, check_files: bool = True) -> JobOut:
     out = JobOut.model_validate(job)
     if not out.index_target_ids:
@@ -97,9 +139,7 @@ def _to_out(job: Job, credential_label: str | None = None, check_files: bool = T
             job.summary_file_path or ""
         )
         out.has_counts = bool(job.counts_file_path) and os.path.exists(job.counts_file_path or "")
-        out.has_unmatched = bool(job.unmatched_file_path) and os.path.exists(
-            job.unmatched_file_path or ""
-        )
+        out.has_unmatched = _resolve_unmatched_path(job) is not None
     else:
         out.has_summary = bool(job.summary_file_path)
         out.has_counts = bool(job.counts_file_path)
@@ -1153,7 +1193,7 @@ def download(
             "counts": "counts_file_path",
             "unmatched": "unmatched_file_path",
         }[kind]
-        path = getattr(job, attr)
+        path = _resolve_unmatched_path(job) if kind == "unmatched" else getattr(job, attr)
         if not path or not os.path.exists(path):
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"no {kind} file")
     else:

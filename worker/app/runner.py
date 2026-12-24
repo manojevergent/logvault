@@ -382,8 +382,32 @@ def run_extraction(job_id: int, *, reclaim: bool = False) -> None:
         spec.chunk_hours,
     )
 
+    # Complete unmatched-line artifact. Opened on the first unmatched row, so a
+    # clean job leaves no empty file behind. Mirroring the raw file's byte
+    # offset makes resume exact: a replayed chunk truncates back to the last
+    # committed line instead of duplicating it.
+    unmatched_file = (
+        (
+            job["unmatched_file_path"]
+            if resuming_output and job.get("unmatched_file_path")
+            else os.path.join(attempt_root, f"job_{job_id}.unmatched.csv")
+        )
+        if aggregator is not None
+        else None
+    )
     with eng.begin() as conn:
-        fenced.fenced_update(conn, job_id, lease_token, total_chunks=total, output_file_path=path)
+        fenced.fenced_update(
+            conn,
+            job_id,
+            lease_token,
+            total_chunks=total,
+            output_file_path=path,
+            # Record the unmatched path up front (it may not exist yet) so a
+            # running, failed, paused, or canceled job can still download the
+            # unmatched rows it has written. Completion swaps this for the
+            # published path, which may be the zipped artifact.
+            unmatched_file_path=unmatched_file,
+        )
 
     http = httpx.Client(timeout=60.0)
 
@@ -463,19 +487,6 @@ def run_extraction(job_id: int, *, reclaim: bool = False) -> None:
             f.flush()
         csv_writer = csv.writer(f)
 
-    # Complete unmatched-line artifact. Opened on the first unmatched row, so a
-    # clean job leaves no empty file behind. Mirroring the raw file's byte
-    # offset makes resume exact: a replayed chunk truncates back to the last
-    # committed line instead of duplicating it.
-    unmatched_file = (
-        (
-            job["unmatched_file_path"]
-            if resuming_output and job.get("unmatched_file_path")
-            else os.path.join(attempt_root, f"job_{job_id}.unmatched.csv")
-        )
-        if aggregator is not None
-        else None
-    )
     unmatched_offset = checkpoint_json.get("unmatched_offset", 0)
     uf = None
     unmatched_writer = None
